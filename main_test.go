@@ -1421,6 +1421,47 @@ func TestPresignedURLs(t *testing.T) {
 	assert.Equal(t, "content", w.Body.String())
 }
 
+func TestConcurrentUploads(t *testing.T) {
+	for _, deleteKey := range []string{"", "attacker"} {
+		t.Run("delete key "+strconv.Quote(deleteKey), func(t *testing.T) {
+			r, _ := setup(t, nil)
+			put := func(body io.Reader, key string) RespOkJSON {
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/upload/file.txt", body)
+				req.Header.Set("Accept", "application/json")
+				req.Header.Set("Linx-Delete-Key", key)
+				w := httptest.NewRecorder()
+				r.ServeHTTP(w, req)
+				var res RespOkJSON
+				if assert.Equal(t, http.StatusOK, w.Code) {
+					assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &res))
+				}
+				return res
+			}
+			get := func(name string) string {
+				w := httptest.NewRecorder()
+				r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/selif/"+name, nil))
+				return w.Body.String()
+			}
+
+			// Start a slow upload, then upload the same name before it finishes
+			pr, pw := io.Pipe()
+			victim := make(chan RespOkJSON)
+			go func() { victim <- put(pr, "victim") }()
+			_, err := io.WriteString(pw, strings.Repeat("v", 64*bytefmt.KiB))
+			require.NoError(t, err)
+			attacker := put(strings.NewReader("attacker"), deleteKey)
+			_, err = io.WriteString(pw, "end")
+			require.NoError(t, err)
+			require.NoError(t, pw.Close())
+			res := <-victim
+
+			assert.NotEqual(t, res.Filename, attacker.Filename)
+			assert.Equal(t, strings.Repeat("v", 64*bytefmt.KiB)+"end", get(res.Filename))
+			assert.Equal(t, "attacker", get(attacker.Filename))
+		})
+	}
+}
+
 func TestTorrentHashing(t *testing.T) {
 	const size = 4 * bytefmt.MiB
 	r, _ := setup(t, func() {

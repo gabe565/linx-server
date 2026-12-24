@@ -42,6 +42,9 @@ type PutOptions struct {
 	AccessKey     string
 	Salt          string
 	BurnAfterRead bool
+	// Overwrite allows replacing an existing file. Only local storage enforces this,
+	// since not all S3 providers support conditional writes.
+	Overwrite bool
 }
 
 // ClaimPrefix is prepended to a key to name its burn-after-read claim.
@@ -49,7 +52,9 @@ type PutOptions struct {
 const ClaimPrefix = ".burn-"
 
 var (
-	ErrNotFound             = errors.New("file not found")
+	ErrNotFound = errors.New("file not found")
+	// ErrExists is returned before the source is read, so the upload can be retried.
+	ErrExists               = errors.New("file already exists")
 	ErrFileEmpty            = errors.New("empty file")
 	ErrSizeMismatch         = errors.New("size mismatch")
 	ErrPresignedUnsupported = errors.New("file does not support signed URLs")

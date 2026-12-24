@@ -3,9 +3,12 @@ package localfs
 import (
 	"archive/tar"
 	"bytes"
+	"io"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"gabe565.com/linx-server/internal/backends"
 	"github.com/stretchr/testify/assert"
@@ -55,4 +58,52 @@ func TestBackend_ArchiveTruncated(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, m.ArchiveFiles)
 	assert.True(t, m.ArchiveTruncated)
+}
+
+func readFile(t *testing.T, b Backend, key string) string {
+	t.Helper()
+	_, f, err := b.Get(t.Context(), key)
+	require.NoError(t, err)
+	defer func() {
+		_ = f.Close()
+	}()
+	content, err := io.ReadAll(f)
+	require.NoError(t, err)
+	return string(content)
+}
+
+func TestBackend_PutExisting(t *testing.T) {
+	b := New(t.TempDir(), t.TempDir())
+	_, err := b.Put(t.Context(), strings.NewReader("first"), "test.txt", 0, backends.PutOptions{})
+	require.NoError(t, err)
+
+	src := strings.NewReader("second")
+	_, err = b.Put(t.Context(), src, "test.txt", 0, backends.PutOptions{})
+	require.ErrorIs(t, err, backends.ErrExists)
+	assert.Equal(t, 6, src.Len(), "source should not be read, so it can be retried")
+	assert.Equal(t, "first", readFile(t, b, "test.txt"))
+
+	m, err := b.Put(t.Context(), strings.NewReader("second"), "test.txt", 0, backends.PutOptions{Overwrite: true})
+	require.NoError(t, err)
+	assert.Equal(t, int64(6), m.Size)
+	assert.Equal(t, "second", readFile(t, b, "test.txt"))
+}
+
+func TestBackend_FailedOverwriteKeepsFile(t *testing.T) {
+	b := New(t.TempDir(), t.TempDir())
+	_, err := b.Put(t.Context(), strings.NewReader("first"), "test.txt", 0, backends.PutOptions{DeleteKey: "key"})
+	require.NoError(t, err)
+
+	r := io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(io.ErrUnexpectedEOF))
+	_, err = b.Put(t.Context(), r, "test.txt", 0, backends.PutOptions{Overwrite: true})
+	require.Error(t, err)
+
+	assert.Equal(t, "first", readFile(t, b, "test.txt"))
+	m, err := b.Head(t.Context(), "test.txt")
+	require.NoError(t, err)
+	assert.Equal(t, "key", m.DeleteKey)
+
+	files, err := os.ReadDir(b.filesPath)
+	require.NoError(t, err)
+	assert.Len(t, files, 1, "temporary files should be removed")
 }

@@ -9,13 +9,18 @@ import (
 	"iter"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"gabe565.com/linx-server/internal/backends"
 	"gabe565.com/linx-server/internal/helpers"
+	"github.com/dchest/uniuri"
 )
 
 var _ backends.ListBackend = Backend{}
+
+// tempPrefix names files that are still being written. Uploads can't start with a dot.
+const tempPrefix = ".tmp-"
 
 type Backend struct {
 	metaPath  string
@@ -226,34 +231,35 @@ func (b Backend) writeMetadata(key string, metadata backends.Metadata) error {
 		_ = metaRoot.Close()
 	}()
 
-	var success bool
-	path := key + ".json"
-	f, err := metaRoot.Create(path)
+	return writeAtomic(metaRoot, key+".json", func(f *os.File) error {
+		//nolint:gosec // Metadata includes user-provided fields and hashed keys by design.
+		return json.NewEncoder(f).Encode(mjson)
+	})
+}
+
+// writeAtomic replaces a file only after write succeeds.
+func writeAtomic(root *os.Root, name string, write func(f *os.File) error) error {
+	tmp := tempPrefix + uniuri.New()
+	f, err := root.OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)
 	if err != nil {
 		return err
 	}
 	defer func() {
 		_ = f.Close()
-		if !success {
-			_ = metaRoot.Remove(path)
-		}
+		_ = root.Remove(tmp)
 	}()
 
-	//nolint:gosec // Metadata includes user-provided fields and hashed keys by design.
-	if err = json.NewEncoder(f).Encode(mjson); err != nil {
+	if err := write(f); err != nil {
 		return err
 	}
-
 	if err := f.Close(); err != nil {
 		return err
 	}
-
-	success = true
-	return nil
+	return root.Rename(tmp, name)
 }
 
 func (b Backend) Put(
-	_ context.Context,
+	ctx context.Context,
 	r io.Reader,
 	key string,
 	size int64,
@@ -269,19 +275,36 @@ func (b Backend) Put(
 		_ = filesRoot.Close()
 	}()
 
-	var success bool
-	f, err := filesRoot.Create(key)
-	if err != nil {
+	write := func(f *os.File) error {
+		if m, err = b.writeFile(f, r, size, opts); err != nil {
+			return err
+		}
+		// Written before the new content is visible, so that any new access key applies to it
+		return b.writeMetadata(key, m)
+	}
+	if opts.Overwrite {
+		err := writeAtomic(filesRoot, key, write)
 		return m, err
 	}
-	defer func() {
-		_ = f.Close()
-		if !success {
-			_ = filesRoot.Remove(key)
-		}
-	}()
 
-	m, err = helpers.GenerateMetadata(io.TeeReader(r, f))
+	f, err := filesRoot.OpenFile(key, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)
+	if err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return m, backends.ErrExists
+		}
+		return m, err
+	}
+	if err := errors.Join(write(f), f.Close()); err != nil {
+		_ = b.Delete(ctx, key)
+		return m, err
+	}
+	return m, nil
+}
+
+func (b Backend) writeFile(
+	f *os.File, r io.Reader, size int64, opts backends.PutOptions,
+) (backends.Metadata, error) {
+	m, err := helpers.GenerateMetadata(io.TeeReader(r, f))
 	if err != nil {
 		return m, err
 	}
@@ -303,17 +326,6 @@ func (b Backend) Put(
 	if _, err := f.Seek(0, io.SeekStart); err == nil {
 		m.ArchiveFiles, m.ArchiveTruncated, _ = helpers.ListArchiveFiles(m.Mimetype, m.Size, f)
 	}
-
-	if err := f.Close(); err != nil {
-		return m, err
-	}
-
-	err = b.writeMetadata(key, m)
-	if err != nil {
-		return m, err
-	}
-
-	success = true
 	return m, nil
 }
 
@@ -346,7 +358,7 @@ func (b Backend) List(_ context.Context) iter.Seq2[string, error] {
 		}
 
 		for _, file := range files {
-			if file.IsDir() {
+			if file.IsDir() || strings.HasPrefix(file.Name(), tempPrefix) {
 				continue
 			}
 			if !yield(file.Name(), nil) {

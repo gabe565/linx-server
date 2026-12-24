@@ -99,6 +99,7 @@ func run(cmd *cobra.Command, _ []string) error {
 				DeleteKey:    meta.DeleteKey,
 				AccessKey:    meta.AccessKey,
 				Salt:         meta.Salt,
+				Overwrite:    true,
 			}); err != nil {
 				return fmt.Errorf("failed to put upload: %w", err)
 			}

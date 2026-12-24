@@ -422,32 +422,14 @@ func Process(ctx context.Context, upReq Request) (Upload, error) {
 		exists = true
 	}
 
-	origBarename := barename
-	var counter int
-	for exists {
-		if randomize {
-			barename = GenerateBarename()
-		} else {
-			counter++
-			barename = origBarename + strconv.Itoa(counter)
-		}
-		upload.Filename = barename + "." + extension
-
-		var err error
-		exists, err = config.StorageBackend.Exists(ctx, upload.Filename)
-		if err != nil {
+	names := filenames{barename: barename, extension: extension, randomize: randomize}
+	if exists {
+		if upload.Filename, err = names.next(ctx); err != nil {
 			return upload, err
 		}
 	}
-
-	if strings.HasPrefix(upload.Filename, "index.") {
-		return upload, ErrProhibitedFilename
-	}
-	if slices.Contains(fileDenylist, upload.Filename) {
-		return upload, ErrProhibitedFilename
-	}
-	if _, err := fs.Stat(assets.Static(), strings.TrimPrefix(upload.Filename, "/")); err == nil || !os.IsNotExist(err) {
-		return upload, ErrProhibitedFilename
+	if err := checkFilename(upload.Filename); err != nil {
+		return upload, err
 	}
 
 	// Get the rest of the metadata needed for storage
@@ -468,8 +450,16 @@ func Process(ctx context.Context, upReq Request) (Upload, error) {
 	opts.OriginalName = upload.OriginalName
 	opts.Expiry = fileExpiry
 	opts.BurnAfterRead = upReq.burnAfterRead
+	opts.Overwrite = deleteKeyMatch
 
 	upload.Metadata, err = config.StorageBackend.Put(ctx, upReq.src, upload.Filename, upReq.size, opts)
+	for errors.Is(err, backends.ErrExists) {
+		// Another upload took the name first
+		if upload.Filename, err = names.next(ctx); err != nil {
+			return upload, err
+		}
+		upload.Metadata, err = config.StorageBackend.Put(ctx, upReq.src, upload.Filename, upReq.size, opts)
+	}
 	if err != nil {
 		return upload, err
 	}
@@ -477,6 +467,42 @@ func Process(ctx context.Context, upReq Request) (Upload, error) {
 	upload.Metadata.AccessKey = upReq.accessKey
 
 	return upload, err
+}
+
+// filenames generates alternatives for a filename that is already taken.
+type filenames struct {
+	barename, extension string
+	randomize           bool
+	counter             int
+}
+
+func (f *filenames) next(ctx context.Context) (string, error) {
+	for {
+		barename := GenerateBarename()
+		if !f.randomize {
+			f.counter++
+			barename = f.barename + strconv.Itoa(f.counter)
+		}
+		name := barename + "." + f.extension
+
+		exists, err := config.StorageBackend.Exists(ctx, name)
+		if err != nil || !exists {
+			return name, err
+		}
+	}
+}
+
+func checkFilename(name string) error {
+	if strings.HasPrefix(name, "index.") {
+		return ErrProhibitedFilename
+	}
+	if slices.Contains(fileDenylist, name) {
+		return ErrProhibitedFilename
+	}
+	if _, err := fs.Stat(assets.Static(), strings.TrimPrefix(name, "/")); err == nil || !os.IsNotExist(err) {
+		return ErrProhibitedFilename
+	}
+	return nil
 }
 
 // hashKeys returns options with the hashed keys to store.
