@@ -16,7 +16,7 @@ import axios from "axios";
 import { defineAsyncComponent } from "vue";
 import { toast } from "vue-sonner";
 import { Card, CardContent } from "@/components/ui/card/index.js";
-import { ApiPath } from "@/config/api.ts";
+import { ApiPath, escapeFilename } from "@/config/api.ts";
 import SpinnerIcon from "~icons/svg-spinners/ring-resize";
 
 const MarkdownViewer = defineAsyncComponent(() => import("@/components/MarkdownViewer.vue"));
@@ -27,7 +27,7 @@ const props = defineProps({
 
 const { state, isLoading } = useAsyncState<string>(async () => {
   try {
-    const res = await axios.get(ApiPath(`/api/custom_page/${props.filename}`), {
+    const res = await axios.get(ApiPath(`/api/custom_page/${escapeFilename(props.filename)}`), {
       validateStatus: (s) => s === 200,
     });
 

@@ -3,7 +3,7 @@ import axios, { type AxiosProgressEvent, isAxiosError } from "axios";
 import { defineStore } from "pinia";
 import { reactive, ref } from "vue";
 import { toast } from "vue-sonner";
-import { ApiPath } from "@/config/api.ts";
+import { ApiPath, escapeFilename } from "@/config/api.ts";
 import { useConfigStore } from "@/stores/config.ts";
 
 let uploadID = 0;
@@ -232,7 +232,7 @@ export const useUploadStore = defineStore(
 
     const deleteItem = async (upload: UploadedItem) => {
       try {
-        await axios.delete(ApiPath(`/${upload.filename}`), {
+        await axios.delete(ApiPath(`/${escapeFilename(upload.filename)}`), {
           validateStatus: (s) => s === 200 || s === 404,
           headers: {
             Accept: "application/json",

@@ -99,7 +99,7 @@ import {
 } from "@/components/ui/card/index.js";
 import { Input } from "@/components/ui/input/index.js";
 import { Label } from "@/components/ui/label/index.js";
-import { ApiPath } from "@/config/api.ts";
+import { ApiPath, escapeFilename } from "@/config/api.ts";
 import { useConfigStore } from "@/stores/config.ts";
 import { createUntrustedURLs } from "@/util/blob.ts";
 import { getExtension, loadLanguage } from "@/util/extensions.ts";
@@ -152,7 +152,7 @@ const revealError = ref<unknown>();
 let revokeURLs: (() => void) | undefined;
 
 const fetchMeta = () =>
-  axios.get<DisplayMeta>(ApiPath(`/${props.filename}`), {
+  axios.get<DisplayMeta>(ApiPath(`/${escapeFilename(props.filename)}`), {
     headers: {
       Accept: "application/json",
       "Linx-Access-Key": encAccessKey.value,
