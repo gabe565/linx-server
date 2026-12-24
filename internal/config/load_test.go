@@ -1,0 +1,91 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func load(t *testing.T, file string, args ...string) *Config {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	require.NoError(t, os.WriteFile(path, []byte(file), 0o600))
+
+	c := New()
+	cmd := &cobra.Command{}
+	c.RegisterServeFlags(cmd)
+	require.NoError(t, cmd.ParseFlags(append([]string{"--config", path}, args...)))
+	require.NoError(t, c.Load(cmd))
+	return c
+}
+
+func TestLoad_FlagsOverrideFile(t *testing.T) {
+	example, err := os.ReadFile("../../config_example.toml")
+	require.NoError(t, err)
+
+	// Matches the empty lists in the example config
+	const emptyLists = "trusted-proxies = []\nallow-referrers = []\napp-previous-keys = []\n"
+
+	values := map[string]string{
+		"string":   "changed",
+		"duration": "1h23m0s",
+		"bool":     "",
+	}
+	overrides := map[string]string{
+		FlagMaxSize:         "1500000",
+		FlagUploadMaxMemory: "1500000",
+		FlagSiteURL:         "https://example.com/linx/",
+	}
+
+	cmd := &cobra.Command{}
+	New().RegisterServeFlags(cmd)
+	cmd.Flags().VisitAll(func(f *pflag.Flag) {
+		if f.Name == FlagConfig {
+			return
+		}
+		t.Run(f.Name, func(t *testing.T) {
+			value, ok := overrides[f.Name]
+			if !ok {
+				value, ok = values[f.Value.Type()]
+				require.True(t, ok, "no test value for type %s", f.Value.Type())
+			}
+			if f.Value.Type() == "bool" {
+				value = "true"
+				if f.DefValue == "true" {
+					value = "false"
+				}
+			}
+
+			arg := "--" + f.Name + "=" + value
+			want := load(t, emptyLists, arg)
+			assert.NotEqual(t, want, load(t, emptyLists), "flag should change the config")
+			assert.Equal(t, want, load(t, string(example), arg))
+		})
+	})
+}
+
+func TestLoad_Precedence(t *testing.T) {
+	const file = "max-expiry = '1h'\nmax-size = '1 MiB'\n[auth]\nfile = 'from-file'\n"
+
+	c := load(t, file)
+	assert.Equal(t, "from-file", c.Auth.File)
+	assert.Equal(t, time.Hour, c.MaxExpiry.Duration)
+	assert.Equal(t, Bytes(1<<20), c.MaxSize)
+
+	t.Setenv("LINX_AUTH_FILE", "from-env")
+	t.Setenv("LINX_MAX_EXPIRY", "2h")
+	c = load(t, file)
+	assert.Equal(t, "from-env", c.Auth.File)
+	assert.Equal(t, 2*time.Hour, c.MaxExpiry.Duration)
+
+	c = load(t, file, "--auth-file=from-flag", "--max-size=1500000")
+	assert.Equal(t, "from-flag", c.Auth.File)
+	assert.Equal(t, Bytes(1500000), c.MaxSize)
+	assert.Equal(t, 2*time.Hour, c.MaxExpiry.Duration)
+}

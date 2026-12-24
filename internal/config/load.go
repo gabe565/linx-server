@@ -7,20 +7,21 @@ import (
 
 	"gabe565.com/utils/must"
 	"github.com/knadh/koanf/providers/env/v2"
-	"github.com/knadh/koanf/providers/posflag"
 	"github.com/knadh/koanf/providers/rawbytes"
 	"github.com/knadh/koanf/providers/structs"
 	"github.com/knadh/koanf/v2"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 func (c *Config) Load(cmd *cobra.Command) error {
 	k := koanf.New(".")
 
-	// Load default config
+	// Load default config, which already includes parsed flag values
 	if err := k.Load(structs.Provider(c, "toml"), nil); err != nil {
 		return err
 	}
+	parsed := k.Copy()
 
 	// Find config file
 	cfgFile := must.Must2(cmd.Flags().GetString(FlagConfig))
@@ -54,37 +55,44 @@ func (c *Config) Load(cmd *cobra.Command) error {
 
 	// Load envs
 	const envPrefix = "LINX_"
-	nested := []string{"tls", "auth", "s3", "limit", "header"}
 	if err := k.Load(env.Provider(".", env.Opt{
 		Prefix: envPrefix,
 		TransformFunc: func(k, v string) (string, any) {
 			k = strings.TrimPrefix(k, envPrefix)
 			k = strings.ToLower(k)
 			k = strings.ReplaceAll(k, "_", "-")
-			for _, name := range nested {
-				if strings.HasPrefix(k, name) {
-					k = strings.Replace(k, name+"-", name+".", 1)
-					break
-				}
-			}
-			return k, v
+			return nestedKey(k), v
 		},
 	}), nil); err != nil {
 		return err
 	}
 
-	// Load flags
-	if err := k.Load(posflag.ProviderWithValue(cmd.Flags(), ".", k, func(key string, value string) (string, any) {
-		key = strings.ReplaceAll(key, "-", "_")
-		return key, value
-	}), nil); err != nil {
-		return err
+	// Reapply changed flags, since the file and envs may have overridden them
+	var flagErr error
+	cmd.Flags().Visit(func(f *pflag.Flag) {
+		if key := nestedKey(f.Name); parsed.Exists(key) {
+			k.Delete(key)
+			flagErr = errors.Join(flagErr, k.Set(key, parsed.Get(key)))
+		}
+	})
+	if flagErr != nil {
+		return flagErr
 	}
 
 	if err := k.UnmarshalWithConf("", c, koanf.UnmarshalConf{Tag: "toml"}); err != nil {
 		return err
 	}
 	return c.Validate()
+}
+
+// nestedKey converts a flag or env name to its config key.
+func nestedKey(name string) string {
+	for _, section := range []string{"tls", "auth", "s3", "limit", "header"} {
+		if key, ok := strings.CutPrefix(name, section+"-"); ok {
+			return section + "." + key
+		}
+	}
+	return name
 }
 
 //nolint:err113
