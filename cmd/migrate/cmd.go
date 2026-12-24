@@ -81,27 +81,8 @@ func run(cmd *cobra.Command, _ []string) error {
 				return ctx.Err()
 			}
 
-			meta, r, err := srcBackend.Get(ctx, path)
-			if err != nil {
-				return fmt.Errorf("failed to get upload: %w", err)
-			}
-			defer func() {
-				_ = r.Close()
-			}()
-
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-
-			if _, err := dstBackend.Put(ctx, r, path, meta.Size, backends.PutOptions{
-				OriginalName: meta.OriginalName,
-				Expiry:       meta.Expiry,
-				DeleteKey:    meta.DeleteKey,
-				AccessKey:    meta.AccessKey,
-				Salt:         meta.Salt,
-				Overwrite:    true,
-			}); err != nil {
-				return fmt.Errorf("failed to put upload: %w", err)
+			if err := migrateUpload(ctx, srcBackend, dstBackend, path); err != nil {
+				return err
 			}
 
 			if !config.Default.NoLogs {
@@ -113,6 +94,33 @@ func run(cmd *cobra.Command, _ []string) error {
 
 	err = group.Wait()
 	return err
+}
+
+func migrateUpload(ctx context.Context, src, dst backends.StorageBackend, path string) error {
+	meta, r, err := src.Get(ctx, path)
+	if err != nil {
+		return fmt.Errorf("failed to get upload: %w", err)
+	}
+	defer func() {
+		_ = r.Close()
+	}()
+
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+
+	if _, err := dst.Put(ctx, r, path, meta.Size, backends.PutOptions{
+		OriginalName:  meta.OriginalName,
+		Expiry:        meta.Expiry,
+		DeleteKey:     meta.DeleteKey,
+		AccessKey:     meta.AccessKey,
+		Salt:          meta.Salt,
+		BurnAfterRead: meta.BurnAfterRead,
+		Overwrite:     true,
+	}); err != nil {
+		return fmt.Errorf("failed to put upload: %w", err)
+	}
+	return nil
 }
 
 var ErrUnknownBackend = errors.New("unknown backend")
