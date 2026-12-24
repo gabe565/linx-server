@@ -1,6 +1,9 @@
 package localfs
 
 import (
+	"archive/tar"
+	"bytes"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -34,4 +37,22 @@ func TestBackend_Claim(t *testing.T) {
 	claimed, err = b.Claim(t.Context(), "test.txt")
 	require.NoError(t, err)
 	assert.True(t, claimed, "claims should be removed with the file")
+}
+
+func TestBackend_ArchiveTruncated(t *testing.T) {
+	var buf bytes.Buffer
+	w := tar.NewWriter(&buf)
+	for i := range 20_000 {
+		require.NoError(t, w.WriteHeader(&tar.Header{Name: strconv.Itoa(i), Typeflag: tar.TypeReg}))
+	}
+	require.NoError(t, w.Close())
+
+	b := New(t.TempDir(), t.TempDir())
+	_, err := b.Put(t.Context(), &buf, "test.tar", 0, backends.PutOptions{})
+	require.NoError(t, err)
+
+	m, err := b.Head(t.Context(), "test.tar")
+	require.NoError(t, err)
+	assert.NotEmpty(t, m.ArchiveFiles)
+	assert.True(t, m.ArchiveTruncated)
 }

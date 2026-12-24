@@ -17,17 +17,18 @@ import (
 )
 
 type DisplayJSON struct {
-	OriginalName  string   `json:"original_name,omitzero"`
-	Filename      string   `json:"filename"`
-	DirectURL     string   `json:"direct_url"`
-	DownloadURL   string   `json:"download_url"`
-	TorrentURL    string   `json:"torrent_url,omitzero"`
-	Expiry        string   `json:"expiry"`
-	Size          string   `json:"size"`
-	Mimetype      string   `json:"mimetype"`
-	Language      string   `json:"language,omitzero"`
-	ArchiveFiles  []string `json:"archive_files,omitzero"`
-	BurnAfterRead bool     `json:"burn_after_read,omitzero"`
+	OriginalName     string   `json:"original_name,omitzero"`
+	Filename         string   `json:"filename"`
+	DirectURL        string   `json:"direct_url"`
+	DownloadURL      string   `json:"download_url"`
+	TorrentURL       string   `json:"torrent_url,omitzero"`
+	Expiry           string   `json:"expiry"`
+	Size             string   `json:"size"`
+	Mimetype         string   `json:"mimetype"`
+	Language         string   `json:"language,omitzero"`
+	ArchiveFiles     []string `json:"archive_files,omitzero"`
+	ArchiveTruncated bool     `json:"archive_truncated,omitzero"`
+	BurnAfterRead    bool     `json:"burn_after_read,omitzero"`
 }
 
 func FileDisplay(w http.ResponseWriter, r *http.Request, fileName string, metadata backends.Metadata) {
@@ -64,21 +65,23 @@ func FileDisplay(w http.ResponseWriter, r *http.Request, fileName string, metada
 		}
 
 		res := DisplayJSON{
-			OriginalName:  metadata.OriginalName,
-			Filename:      fileName,
-			DirectURL:     directURL.String(),
-			DownloadURL:   downloadURL.String(),
-			Expiry:        strconv.FormatInt(max(metadata.Expiry.Unix(), 0), 10),
-			Size:          strconv.FormatInt(metadata.Size, 10),
-			Mimetype:      metadata.Mimetype,
-			Language:      util.InferLang(fileName, metadata),
-			ArchiveFiles:  metadata.ArchiveFiles,
-			BurnAfterRead: metadata.BurnAfterRead,
+			OriginalName:     metadata.OriginalName,
+			Filename:         fileName,
+			DirectURL:        directURL.String(),
+			DownloadURL:      downloadURL.String(),
+			Expiry:           strconv.FormatInt(max(metadata.Expiry.Unix(), 0), 10),
+			Size:             strconv.FormatInt(metadata.Size, 10),
+			Mimetype:         metadata.Mimetype,
+			Language:         util.InferLang(fileName, metadata),
+			ArchiveFiles:     metadata.ArchiveFiles,
+			ArchiveTruncated: metadata.ArchiveTruncated,
+			BurnAfterRead:    metadata.BurnAfterRead,
 		}
 
 		if metadata.BurnAfterRead {
 			// The listing would leak the contents
 			res.ArchiveFiles = nil
+			res.ArchiveTruncated = false
 		} else if !config.Default.NoTorrent {
 			res.TorrentURL = headers.GetTorrentURL(r, fileName).String()
 		}

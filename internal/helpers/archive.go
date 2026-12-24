@@ -27,9 +27,9 @@ type ReadSeekerAt interface {
 	io.ReaderAt
 }
 
-// ListArchiveFiles returns the sorted file names in an archive.
-// The list is truncated if the archive exceeds the listing limits.
-func ListArchiveFiles(mimetype string, size int64, r ReadSeekerAt) ([]string, error) {
+// ListArchiveFiles returns the sorted file names in an archive,
+// and whether the list was truncated by the listing limits.
+func ListArchiveFiles(mimetype string, size int64, r ReadSeekerAt) ([]string, bool, error) {
 	var list archiveList
 	var err error
 	switch mimetype {
@@ -38,26 +38,28 @@ func ListArchiveFiles(mimetype string, size int64, r ReadSeekerAt) ([]string, er
 	case "application/gzip", "application/x-gzip":
 		var gzf *gzip.Reader
 		if gzf, err = gzip.NewReader(r); err == nil {
-			err = list.addTar(io.LimitReader(gzf, maxDecompressedBytes))
+			err = list.addCompressedTar(gzf)
 		}
 	case "application/x-bzip", "application/x-bzip2":
-		err = list.addTar(io.LimitReader(bzip2.NewReader(r), maxDecompressedBytes))
+		err = list.addCompressedTar(bzip2.NewReader(r))
 	case "application/zip":
 		err = list.addZip(r, size)
 	}
 
 	slices.Sort(list.files)
-	return list.files, err
+	return list.files, list.truncated, err
 }
 
 type archiveList struct {
 	files     []string
 	nameBytes int
+	truncated bool
 }
 
 // add reports whether the name fit within the limits.
 func (l *archiveList) add(name string) bool {
 	if len(l.files) >= maxArchiveFiles || l.nameBytes+len(name) > maxArchiveNameBytes {
+		l.truncated = true
 		return false
 	}
 	l.files = append(l.files, name)
@@ -81,10 +83,24 @@ func (l *archiveList) addTar(r io.Reader) error {
 	}
 }
 
+func (l *archiveList) addCompressedTar(r io.Reader) error {
+	lr := &io.LimitedReader{R: r, N: maxDecompressedBytes}
+	err := l.addTar(lr)
+	if lr.N <= 0 {
+		l.truncated = true
+		return nil
+	}
+	return err
+}
+
 func (l *archiveList) addZip(r io.ReaderAt, size int64) error {
 	// zip.NewReader loads every directory entry into memory.
 	zf, err := zip.NewReader(&limitedReaderAt{r: r, remaining: maxZipReadBytes}, size)
 	if err != nil {
+		if errors.Is(err, errArchiveTooLarge) {
+			l.truncated = true
+			return nil
+		}
 		return err
 	}
 	for _, f := range zf.File {

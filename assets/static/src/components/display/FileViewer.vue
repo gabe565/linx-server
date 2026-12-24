@@ -38,9 +38,18 @@
       :content="state.content"
     />
 
-    <pre v-else-if="state.mode === Modes.ARCHIVE" class="overflow-x-scroll max-h-[600px]">{{
-      state.meta.archive_files.join("\n")
-    }}</pre>
+    <div v-else-if="state.mode === Modes.ARCHIVE">
+      <pre v-if="state.meta.archive_files" class="overflow-x-scroll max-h-[600px]">{{
+        state.meta.archive_files.join("\n")
+      }}</pre>
+      <p v-if="state.meta.archive_truncated" class="pt-4 text-sm text-muted-foreground">
+        {{
+          state.meta.archive_files
+            ? "This archive is too large to list completely. Some files are not shown."
+            : "This archive is too large to list."
+        }}
+      </p>
+    </div>
 
     <CSVViewer
       v-else-if="!!state.content && state.mode === Modes.CSV"

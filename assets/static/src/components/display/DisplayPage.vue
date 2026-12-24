@@ -128,6 +128,7 @@ type DisplayMeta = Record<string, any> & {
   direct_url: string;
   download_url: string;
   archive_files?: string[];
+  archive_truncated?: boolean;
   expiry?: number;
   burn_after_read?: boolean;
 };
@@ -195,7 +196,7 @@ const {
       mode = Modes.MARKDOWN;
     } else if (meta.mimetype === "text/csv") {
       mode = Modes.CSV;
-    } else if (meta.archive_files) {
+    } else if (meta.archive_files || meta.archive_truncated) {
       mode = Modes.ARCHIVE;
     } else if (meta.mimetype.startsWith("text/") || !!meta.language) {
       mode = Modes.TEXT;

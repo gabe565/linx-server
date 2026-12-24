@@ -23,16 +23,17 @@ type Backend struct {
 }
 
 type MetadataJSON struct {
-	OriginalName  string          `json:"original_name,omitzero"`
-	DeleteKey     string          `json:"delete_key"`
-	AccessKey     string          `json:"access_key,omitzero"`
-	Salt          string          `json:"salt,omitzero"`
-	Sha256sum     string          `json:"sha256sum,omitzero"`
-	Checksum      string          `json:"checksum"`
-	Mimetype      string          `json:"mimetype"`
-	Expiry        backends.Expiry `json:"expiry,omitzero"`
-	ArchiveFiles  []string        `json:"archive_files,omitzero"`
-	BurnAfterRead bool            `json:"burn_after_read,omitzero"`
+	OriginalName     string          `json:"original_name,omitzero"`
+	DeleteKey        string          `json:"delete_key"`
+	AccessKey        string          `json:"access_key,omitzero"`
+	Salt             string          `json:"salt,omitzero"`
+	Sha256sum        string          `json:"sha256sum,omitzero"`
+	Checksum         string          `json:"checksum"`
+	Mimetype         string          `json:"mimetype"`
+	Expiry           backends.Expiry `json:"expiry,omitzero"`
+	ArchiveFiles     []string        `json:"archive_files,omitzero"`
+	ArchiveTruncated bool            `json:"archive_truncated,omitzero"`
+	BurnAfterRead    bool            `json:"burn_after_read,omitzero"`
 }
 
 func (b Backend) Claim(ctx context.Context, key string) (bool, error) {
@@ -151,6 +152,7 @@ func (b Backend) Head(_ context.Context, key string) (backends.Metadata, error) 
 	metadata.Salt = mjson.Salt
 	metadata.Mimetype = mjson.Mimetype
 	metadata.ArchiveFiles = mjson.ArchiveFiles
+	metadata.ArchiveTruncated = mjson.ArchiveTruncated
 	metadata.Checksum = mjson.Checksum
 	if metadata.Checksum == "" {
 		metadata.Checksum = mjson.Sha256sum
@@ -204,15 +206,16 @@ func (b Backend) ServeFile(key string, w http.ResponseWriter, r *http.Request) e
 
 func (b Backend) writeMetadata(key string, metadata backends.Metadata) error {
 	mjson := MetadataJSON{
-		OriginalName:  metadata.OriginalName,
-		DeleteKey:     metadata.DeleteKey,
-		AccessKey:     metadata.AccessKey,
-		Salt:          metadata.Salt,
-		Mimetype:      metadata.Mimetype,
-		ArchiveFiles:  metadata.ArchiveFiles,
-		Checksum:      metadata.Checksum,
-		Expiry:        backends.Expiry(metadata.Expiry),
-		BurnAfterRead: metadata.BurnAfterRead,
+		OriginalName:     metadata.OriginalName,
+		DeleteKey:        metadata.DeleteKey,
+		AccessKey:        metadata.AccessKey,
+		Salt:             metadata.Salt,
+		Mimetype:         metadata.Mimetype,
+		ArchiveFiles:     metadata.ArchiveFiles,
+		ArchiveTruncated: metadata.ArchiveTruncated,
+		Checksum:         metadata.Checksum,
+		Expiry:           backends.Expiry(metadata.Expiry),
+		BurnAfterRead:    metadata.BurnAfterRead,
 	}
 
 	metaRoot, err := os.OpenRoot(b.metaPath)
@@ -298,7 +301,7 @@ func (b Backend) Put(
 	m.BurnAfterRead = opts.BurnAfterRead
 
 	if _, err := f.Seek(0, io.SeekStart); err == nil {
-		m.ArchiveFiles, _ = helpers.ListArchiveFiles(m.Mimetype, m.Size, f)
+		m.ArchiveFiles, m.ArchiveTruncated, _ = helpers.ListArchiveFiles(m.Mimetype, m.Size, f)
 	}
 
 	if err := f.Close(); err != nil {

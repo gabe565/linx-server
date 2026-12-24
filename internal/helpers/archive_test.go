@@ -84,8 +84,9 @@ func TestListArchiveFiles(t *testing.T) {
 			gzipType: createTar(t, true, twoFiles),
 			zipType:  createZip(t, "b.txt", "a.txt"),
 		} {
-			files, err := ListArchiveFiles(mimetype, r.Size(), r)
+			files, truncated, err := ListArchiveFiles(mimetype, r.Size(), r)
 			require.NoError(t, err, mimetype)
+			assert.False(t, truncated, mimetype)
 			assert.Equal(t, []string{"a.txt", "b.txt"}, files, mimetype)
 		}
 	})
@@ -100,8 +101,9 @@ func TestListArchiveFiles(t *testing.T) {
 			gzipType: createTar(t, true, manyFiles),
 			zipType:  createZip(t, names...),
 		} {
-			files, err := ListArchiveFiles(mimetype, r.Size(), r)
+			files, truncated, err := ListArchiveFiles(mimetype, r.Size(), r)
 			require.NoError(t, err, mimetype)
+			assert.True(t, truncated, mimetype)
 			assert.Len(t, files, maxArchiveFiles, mimetype)
 		}
 	})
@@ -111,8 +113,9 @@ func TestListArchiveFiles(t *testing.T) {
 			tarType:  createTar(t, false, longNames),
 			gzipType: createTar(t, true, longNames),
 		} {
-			files, err := ListArchiveFiles(mimetype, r.Size(), r)
+			files, truncated, err := ListArchiveFiles(mimetype, r.Size(), r)
 			require.NoError(t, err, mimetype)
+			assert.True(t, truncated, mimetype)
 			assert.NotEmpty(t, files, mimetype)
 			assert.LessOrEqual(t, len(strings.Join(files, "")), maxArchiveNameBytes, mimetype)
 		}
@@ -123,8 +126,9 @@ func TestListArchiveFiles(t *testing.T) {
 			writeTarEntry(t, w, "bomb", maxDecompressedBytes)
 			writeTarEntry(t, w, "after", 0)
 		})
-		files, err := ListArchiveFiles(gzipType, r.Size(), r)
-		require.Error(t, err)
+		files, truncated, err := ListArchiveFiles(gzipType, r.Size(), r)
+		require.NoError(t, err)
+		assert.True(t, truncated)
 		assert.Equal(t, []string{"bomb"}, files)
 	})
 
@@ -134,8 +138,19 @@ func TestListArchiveFiles(t *testing.T) {
 			names[i] = fmt.Sprintf("%06d", i) + strings.Repeat("a", 1000)
 		}
 		r := createZip(t, names...)
-		files, err := ListArchiveFiles(zipType, r.Size(), r)
-		require.ErrorIs(t, err, errArchiveTooLarge)
+		files, truncated, err := ListArchiveFiles(zipType, r.Size(), r)
+		require.NoError(t, err)
+		assert.True(t, truncated)
 		assert.Empty(t, files)
+	})
+
+	t.Run("does not report corrupt archives as truncated", func(t *testing.T) {
+		r := createTar(t, true, twoFiles)
+		b := make([]byte, r.Size()/2)
+		_, err := io.ReadFull(r, b)
+		require.NoError(t, err)
+		_, truncated, err := ListArchiveFiles(gzipType, int64(len(b)), bytes.NewReader(b))
+		require.Error(t, err)
+		assert.False(t, truncated)
 	})
 }
