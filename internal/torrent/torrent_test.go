@@ -29,7 +29,9 @@ func TestCreateTorrent(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = f.Close() })
 
-	encoded, err := CreateTorrent(filepath.Base(tmpFile), f, nil)
+	pieces, err := HashPieces(t.Context(), f)
+	require.NoError(t, err)
+	encoded, err := CreateTorrent(filepath.Base(tmpFile), pieces, nil)
 	require.NoError(t, err)
 
 	require.NoError(t, bencode.DecodeBytes(encoded, &decoded))
@@ -53,7 +55,9 @@ func TestCreateTorrentWithImage(t *testing.T) {
 	var buf bytes.Buffer
 	require.NoError(t, png.Encode(&buf, img))
 
-	encoded, err := CreateTorrent("test.png", &buf, nil)
+	pieces, err := HashPieces(t.Context(), &buf)
+	require.NoError(t, err)
+	encoded, err := CreateTorrent("test.png", pieces, nil)
 	require.NoError(t, err)
 
 	require.NoError(t, bencode.DecodeBytes(encoded, &decoded))

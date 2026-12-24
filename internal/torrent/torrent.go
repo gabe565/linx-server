@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha1" //nolint:gosec
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"time"
@@ -22,11 +21,14 @@ import (
 
 const PieceLength = 256 * bytefmt.KiB
 
+//nolint:gochecknoglobals
+var cache = newPieceCache()
+
 type Info struct {
 	PieceLength int    `bencode:"piece length"`
 	Pieces      string `bencode:"pieces"`
 	Name        string `bencode:"name"`
-	Length      int    `bencode:"length"`
+	Length      int64  `bencode:"length"`
 }
 
 type Torrent struct {
@@ -41,39 +43,18 @@ func HashPiece(piece []byte) []byte {
 	return h.Sum(nil)
 }
 
-func CreateTorrent(fileName string, f io.Reader, r *http.Request) ([]byte, error) {
+func CreateTorrent(fileName string, pieces Pieces, r *http.Request) ([]byte, error) {
 	url := headers.GetSelifURL(r, fileName)
-	chunk := make([]byte, PieceLength)
-
-	t := Torrent{
+	return bencode.EncodeBytes(&Torrent{
 		Encoding: "UTF-8",
 		Info: Info{
 			PieceLength: PieceLength,
+			Pieces:      pieces.Hashes,
 			Name:        fileName,
+			Length:      pieces.Length,
 		},
 		URLList: []string{url.String()},
-	}
-
-	for {
-		n, err := io.ReadFull(f, chunk)
-		if err != nil {
-			if err == io.EOF {
-				break
-			} else if !errors.Is(err, io.ErrUnexpectedEOF) {
-				return []byte{}, err
-			}
-		}
-
-		t.Info.Length += n
-		t.Info.Pieces += string(HashPiece(chunk[:n]))
-	}
-
-	data, err := bencode.EncodeBytes(&t)
-	if err != nil {
-		return []byte{}, err
-	}
-
-	return data, nil
+	})
 }
 
 func FileTorrentHandler(w http.ResponseWriter, r *http.Request) {
@@ -128,11 +109,20 @@ func FileTorrentHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	pieces, err := cache.Get(r.Context(), fileName+"\n"+metadata.Etag(), metadata.Size, f)
+	if err != nil {
+		if r.Context().Err() == nil {
+			slog.Error("Failed to hash file", "path", fileName, "error", err)
+			handlers.ErrorMsg(w, r, http.StatusInternalServerError, "Could not create torrent")
+		}
+		return
+	}
+
 	if metadata.OriginalName != "" {
 		fileName = metadata.OriginalName
 	}
 
-	encoded, err := CreateTorrent(fileName, f, r)
+	encoded, err := CreateTorrent(fileName, pieces, r)
 	if err != nil {
 		handlers.ErrorMsg(w, r, http.StatusInternalServerError, "Could not create torrent")
 		return

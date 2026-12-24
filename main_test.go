@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"mime/multipart"
@@ -14,10 +15,13 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"gabe565.com/linx-server/internal/auth/keyhash"
+	"gabe565.com/linx-server/internal/backends"
 	"gabe565.com/linx-server/internal/config"
 	"gabe565.com/linx-server/internal/server"
 	"gabe565.com/linx-server/internal/template"
@@ -1288,6 +1292,74 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	n, err := c.r.Read(p)
 	c.n += int64(n)
 	return n, err
+}
+
+type countingBackend struct {
+	backends.StorageBackend
+	n atomic.Int64
+}
+
+type countingFile struct {
+	io.ReadCloser
+	n *atomic.Int64
+}
+
+func (c countingFile) Read(p []byte) (int, error) {
+	n, err := c.ReadCloser.Read(p)
+	c.n.Add(int64(n))
+	return n, err
+}
+
+func (c *countingBackend) Get(ctx context.Context, key string) (backends.Metadata, io.ReadCloser, error) {
+	m, f, err := c.StorageBackend.Get(ctx, key)
+	if err != nil {
+		return m, f, err
+	}
+	return m, countingFile{f, &c.n}, nil
+}
+
+func TestTorrentHashing(t *testing.T) {
+	const size = 4 * bytefmt.MiB
+	r, _ := setup(t, func() {
+		config.Default.Limit.UploadMaxRequests = 100
+		config.Default.Limit.FileMaxRequests = 100
+	})
+	backend := &countingBackend{StorageBackend: config.StorageBackend}
+	config.StorageBackend = backend
+
+	upload := func(content string) {
+		req := httptest.NewRequestWithContext(t.Context(),
+			http.MethodPut, "/upload/torrent.bin", strings.NewReader(content),
+		)
+		req.Header.Set("Linx-Delete-Key", "delete")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code)
+	}
+	get := func(ctx context.Context) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/torrent/torrent.bin", nil))
+		return w
+	}
+
+	upload(strings.Repeat("a", size))
+
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	get(canceled)
+	assert.Less(t, backend.n.Load(), int64(size), "should stop when the client disconnects")
+
+	backend.n.Store(0)
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Go(func() { assert.Equal(t, http.StatusOK, get(t.Context()).Code) })
+	}
+	wg.Wait()
+	assert.LessOrEqual(t, backend.n.Load(), int64(2*size), "should reuse the hashes")
+
+	first := get(t.Context()).Body.String()
+	upload(strings.Repeat("b", size))
+	assert.NotEqual(t, first, get(t.Context()).Body.String(), "should hash replaced files again")
 }
 
 func TestFormBodyLimit(t *testing.T) {
