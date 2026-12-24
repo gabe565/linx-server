@@ -30,7 +30,7 @@
     "@vue/tsconfig": "^0.9.1",
     "@vueuse/components": "^15.0.0",
     "@vueuse/core": "^15.0.0",
-    "axios": "^1.19.0",
+    "axios": "^1.22.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "dompurify": "^3.4.13",
