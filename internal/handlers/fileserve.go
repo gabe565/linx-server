@@ -104,7 +104,7 @@ func FileServeHandler(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, no-cache")
 	}
 
-	if metadata.BurnAfterRead && r.Method == http.MethodGet {
+	if metadata.BurnAfterRead && r.Method != http.MethodHead {
 		claimed, err := config.StorageBackend.Claim(r.Context(), fileName)
 		if err != nil {
 			slog.Error("Failed to claim burn-after-read file", "path", fileName, "error", err)

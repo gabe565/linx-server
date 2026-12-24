@@ -1202,6 +1202,30 @@ func TestPutBurnAfterRead(t *testing.T) {
 	assert.False(t, exists)
 }
 
+func TestBurnAfterReadDirectAgentPost(t *testing.T) {
+	r, _ := setup(t, nil)
+	do := func(method, target, body string, header http.Header) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body))
+		req.Header = header
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+
+	w := do(http.MethodPut, "/upload/file.txt", "File content", http.Header{upload.BurnAfterReadHeader: {"true"}})
+	require.Equal(t, http.StatusOK, w.Code)
+
+	curl := http.Header{"User-Agent": {"curl/8.0"}}
+	w = do(http.MethodPost, "/file.txt", "", curl)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "File content", w.Body.String())
+
+	for _, method := range []string{http.MethodPost, http.MethodGet} {
+		w = do(method, "/file.txt", "", curl)
+		assert.Equal(t, http.StatusNotFound, w.Code, method)
+	}
+}
+
 func TestPostBurnAfterRead(t *testing.T) {
 	r, w := setup(t, nil)
 
