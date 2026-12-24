@@ -81,11 +81,13 @@ func FileDisplay(w http.ResponseWriter, r *http.Request, fileName string, metada
 		w.Header().Set("Content-Type", "application/json")
 
 		modTime := metadata.ModTime
-		if signed {
+		switch {
+		case signed:
 			// A cached response would contain an expired URL
 			w.Header().Set("Cache-Control", "no-store")
 			modTime = time.Time{}
-		} else {
+		case !metadata.BurnAfterRead:
+			// The checksum could be used to guess the contents of a burn-after-read file
 			w.Header().Set("ETag", metadata.Etag())
 		}
 
