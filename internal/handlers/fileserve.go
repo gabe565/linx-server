@@ -91,7 +91,8 @@ func FileServeHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", FileCSP)
 	w.Header().Set("Referrer-Policy", config.Default.Header.FileReferrerPolicy)
 
-	w.Header().Set("Content-Type", metadata.Mimetype)
+	w.Header().Set("Content-Type", inertMimetype(metadata.Mimetype))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Length", strconv.FormatInt(metadata.Size, 10))
 	switch {
 	case metadata.BurnAfterRead:
@@ -132,6 +133,15 @@ func FileServeHandler(w http.ResponseWriter, r *http.Request) {
 		Error(w, r, http.StatusInternalServerError)
 		return
 	}
+}
+
+// inertMimetype replaces script types so that uploads can't be loaded as scripts.
+// This must be used with nosniff, otherwise browsers also run other text types.
+func inertMimetype(mimetype string) string {
+	if strings.Contains(mimetype, "javascript") || strings.Contains(mimetype, "ecmascript") {
+		return "text/plain; charset=utf-8"
+	}
+	return mimetype
 }
 
 func AssetHandler(opts ...template.OptionFunc) http.HandlerFunc {

@@ -1226,6 +1226,27 @@ func TestBurnAfterReadDirectAgentPost(t *testing.T) {
 	}
 }
 
+func TestUploadsAreNotScripts(t *testing.T) {
+	r, _ := setup(t, nil)
+
+	for name, content := range map[string]string{
+		"plain.js":   "alert(1)",
+		"shebang.js": "#!/usr/bin/env node\nalert(1)",
+	} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(),
+			http.MethodPut, "/upload/"+name, strings.NewReader(content),
+		))
+		require.Equal(t, http.StatusOK, w.Code)
+
+		w = httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/selif/"+name, nil))
+		assertResponse(t, w, http.StatusOK, "text/plain; charset=utf-8")
+		assert.Equal(t, "nosniff", w.Header().Get("X-Content-Type-Options"))
+		assert.Equal(t, content, w.Body.String())
+	}
+}
+
 func TestPostBurnAfterRead(t *testing.T) {
 	r, w := setup(t, nil)
 
