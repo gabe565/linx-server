@@ -97,14 +97,16 @@ func Setup() (*chi.Mux, error) {
 
 	r.Use(RemoveMultipartForm)
 
+	// Must run after the rate limit, since checking a key is expensive.
+	requireKey := func(next http.Handler) http.Handler { return next }
 	if config.Default.Auth.File != "" {
-		r.Use(apikeys.NewAPIKeysMiddleware(apikeys.AuthOptions{
+		requireKey = apikeys.NewAPIKeysMiddleware(apikeys.AuthOptions{
 			AuthFile:      config.Default.Auth.File,
 			UnauthMethods: []string{http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodTrace},
 			BasicAuth:     config.Default.Auth.Basic,
 			SiteName:      config.Default.SiteName,
 			SitePath:      config.Default.SiteURL.Path,
-		}))
+		})
 	}
 
 	if len(customPages) != 0 {
@@ -114,6 +116,7 @@ func Setup() (*chi.Mux, error) {
 	r.Group(func(r chi.Router) {
 		r.Use(
 			rateLimit(config.Default.Limit.UploadMaxRequests, config.Default.Limit.UploadInterval.Duration),
+			requireKey,
 			LimitBodySize(int64(config.Default.MaxSize)),
 		)
 
@@ -136,7 +139,10 @@ func Setup() (*chi.Mux, error) {
 	})
 
 	r.Group(func(r chi.Router) {
-		r.Use(rateLimit(config.Default.Limit.FileMaxRequests, config.Default.Limit.FileInterval.Duration))
+		r.Use(
+			rateLimit(config.Default.Limit.FileMaxRequests, config.Default.Limit.FileInterval.Duration),
+			requireKey,
+		)
 
 		r.Get("/{name}", handlers.FileAccessHandler)
 		r.Post("/{name}", handlers.FileAccessHandler)

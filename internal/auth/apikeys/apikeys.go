@@ -133,10 +133,11 @@ func (a Middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func NewAPIKeysMiddleware(o AuthOptions) func(http.Handler) http.Handler {
+	authKeys := ReadAuthKeys(o.AuthFile)
 	return func(h http.Handler) http.Handler {
 		return Middleware{
 			successHandler: h,
-			authKeys:       ReadAuthKeys(o.AuthFile),
+			authKeys:       authKeys,
 			o:              o,
 		}
 	}

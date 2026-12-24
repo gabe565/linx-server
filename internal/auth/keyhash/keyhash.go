@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"iter"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -21,6 +22,17 @@ const (
 	scryptP          = 1
 	scryptKeyLen     = 32
 )
+
+// hashSlots limits concurrent hashing, since each hash uses about 16 MiB.
+//
+//nolint:gochecknoglobals
+var hashSlots = make(chan struct{}, runtime.GOMAXPROCS(0))
+
+func hashKey(key, appKey, salt string) ([]byte, error) {
+	hashSlots <- struct{}{}
+	defer func() { <-hashSlots }()
+	return scrypt.Key(applyAppKey(key, appKey), []byte(salt), scryptN, scryptR, scryptP, scryptKeyLen)
+}
 
 func applyAppKey(key, appKey string) []byte {
 	if appKey == "" {
@@ -39,7 +51,7 @@ func Hash(key, salt string, appKeys []string, urlSafe bool) (string, error) {
 	if len(appKeys) > 0 {
 		appKey = appKeys[0]
 	}
-	hashed, err := scrypt.Key(applyAppKey(key, appKey), []byte(salt), scryptN, scryptR, scryptP, scryptKeyLen)
+	hashed, err := hashKey(key, appKey, salt)
 	if err != nil {
 		return "", err
 	}
@@ -89,7 +101,7 @@ func Check(stored, request, salt string, appKeys []string, urlSafe bool) (bool, 
 	}
 
 	for ak := range candidateKeys(appKeys) {
-		requestHash, err := scrypt.Key(applyAppKey(request, ak), []byte(salt), scryptN, scryptR, scryptP, scryptKeyLen)
+		requestHash, err := hashKey(request, ak, salt)
 		if err != nil {
 			return false, err
 		}
@@ -101,6 +113,9 @@ func Check(stored, request, salt string, appKeys []string, urlSafe bool) (bool, 
 }
 
 func CheckList(stored []string, request, salt string, appKeys []string, urlSafe bool) (bool, error) {
+	if request == "" {
+		return false, nil
+	}
 	if salt == "" {
 		salt = scryptSalt
 	}
@@ -120,7 +135,7 @@ func CheckList(stored []string, request, salt string, appKeys []string, urlSafe 
 
 		for i, ak := range candidates {
 			if hashes[i] == nil {
-				h, err := scrypt.Key(applyAppKey(request, ak), []byte(salt), scryptN, scryptR, scryptP, scryptKeyLen)
+				h, err := hashKey(request, ak, salt)
 				if err != nil {
 					return false, err
 				}

@@ -1270,20 +1270,60 @@ func TestPostBurnAfterRead(t *testing.T) {
 	assert.Contains(t, w.Body.String(), `"burn_after_read":true`)
 }
 
+func writeAuthFile(t *testing.T, key string) string {
+	t.Helper()
+	hash, err := keyhash.Hash(key, "", nil, false)
+	require.NoError(t, err)
+	p := filepath.Join(t.TempDir(), "auth")
+	require.NoError(t, os.WriteFile(p, []byte(hash+"\n"), 0o600))
+	return p
+}
+
+func TestAuthRoutes(t *testing.T) {
+	const authKey = "authkey"
+	tests := []struct {
+		method, target string
+		want           int // Status with a valid key
+	}{
+		{http.MethodPost, "/api/auth", http.StatusOK},
+		{http.MethodPost, "/upload", http.StatusBadRequest},
+		{http.MethodPut, "/upload", http.StatusOK},
+		{http.MethodPut, "/upload/file.txt", http.StatusOK},
+		{http.MethodDelete, "/missing.txt", http.StatusNotFound},
+		{http.MethodPost, "/missing.txt", http.StatusNotFound},
+		{http.MethodGet, "/auth", http.StatusFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.method+" "+tt.target, func(t *testing.T) {
+			r, _ := setup(t, func() {
+				config.Default.Auth.File = writeAuthFile(t, authKey)
+				config.Default.Limit.UploadMaxRequests = 3
+				config.Default.Limit.FileMaxRequests = 3
+			})
+			do := func(key string) int {
+				req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.target, strings.NewReader("content"))
+				req.Header.Set("Accept", "application/json")
+				if key != "" {
+					req.Header.Set("Linx-Api-Key", key)
+				}
+				w := httptest.NewRecorder()
+				r.ServeHTTP(w, req)
+				return w.Code
+			}
+
+			assert.Equal(t, http.StatusUnauthorized, do(""))
+			assert.Equal(t, http.StatusUnauthorized, do("wrong"))
+			assert.Equal(t, tt.want, do(authKey))
+			assert.Equal(t, http.StatusTooManyRequests, do("wrong"))
+		})
+	}
+}
+
 func TestRemoteUploadAuth(t *testing.T) {
 	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "content")
 	}))
 	t.Cleanup(remote.Close)
-
-	writeAuthFile := func(t *testing.T, key string) string {
-		t.Helper()
-		hash, err := keyhash.Hash(key, "", nil, false)
-		require.NoError(t, err)
-		p := filepath.Join(t.TempDir(), "auth")
-		require.NoError(t, os.WriteFile(p, []byte(hash+"\n"), 0o600))
-		return p
-	}
 
 	const authKey, remoteKey = "auth-key", "remote-key"
 	tests := []struct {
