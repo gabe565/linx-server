@@ -101,6 +101,7 @@ import { Input } from "@/components/ui/input/index.js";
 import { Label } from "@/components/ui/label/index.js";
 import { ApiPath } from "@/config/api.ts";
 import { useConfigStore } from "@/stores/config.ts";
+import { createUntrustedURLs } from "@/util/blob.ts";
 import { getExtension, loadLanguage } from "@/util/extensions.ts";
 import SpinnerIcon from "~icons/svg-spinners/ring-resize";
 
@@ -148,7 +149,7 @@ const isTextMode = (mode: symbol | null) =>
 const burnState = ref<"pending" | "viewed" | "downloaded" | null>(null);
 const isRevealing = ref(false);
 const revealError = ref<unknown>();
-let objectURL: string | undefined;
+let revokeURLs: (() => void) | undefined;
 
 const {
   state,
@@ -266,9 +267,10 @@ const reveal = async () => {
     if (blob.size < MaxTextSize && isTextMode(mode)) {
       content = await blob.text();
     }
-    objectURL = URL.createObjectURL(blob);
+    const urls = await createUntrustedURLs(blob);
+    revokeURLs = urls.revoke;
     state.value = {
-      meta: { ...meta, direct_url: objectURL, download_url: objectURL },
+      meta: { ...meta, direct_url: urls.display, download_url: urls.download },
       mode,
       content,
     };
@@ -292,7 +294,7 @@ const onBurnDownload = () => {
 };
 
 onBeforeUnmount(() => {
-  if (objectURL) URL.revokeObjectURL(objectURL);
+  revokeURLs?.();
 });
 
 const errorStatus = computed(() => (isAxiosError(error.value) ? error.value.status : undefined));
