@@ -21,19 +21,20 @@ type Config struct {
 	TrustedProxies   []string `toml:"trusted-proxies"    comment:"CIDR ranges of reverse proxies whose X-Forwarded-For headers are trusted"`
 	GracefulShutdown Duration `toml:"graceful-shutdown"  comment:"Maximum time to wait for requests to finish during shutdown"`
 
-	MaxSize               Bytes    `toml:"max-size"                 comment:"Maximum upload file size"`
-	MaxExpiry             Duration `toml:"max-expiry"               comment:"Maximum expiration time (a value of 0s means no expiry)"`
-	UploadMaxMemory       Bytes    `toml:"upload-max-memory"        comment:"Maximum memory to buffer multipart uploads; excess is written to temp files"`
-	AllowHotlink          bool     `toml:"allow-hotlink"            comment:"Allow hot-linking of files"`
-	AllowReferrers        []string `toml:"allow-referrers"          comment:"Allow some referrers even if hot-linking is disabled."`
-	RemoteUploads         bool     `toml:"remote-uploads"           comment:"Enable remote uploads (/upload?url=https://...)"`
-	NoDirectAgents        bool     `toml:"no-direct-agents"         comment:"Disable serving files directly for wget/curl user agents"`
-	ForceRandomFilename   bool     `toml:"force-random-filename"    comment:"Force all uploads to use a random filename"`
-	RandomFilenameLength  int      `toml:"random-filename-length"`
-	RandomDeleteKeyLength int      `toml:"random-delete-key-length"`
-	KeepOriginalFilename  bool     `toml:"keep-original-filename"   comment:"Download as the original filename instead of random filename"`
-	NoLogs                bool     `toml:"no-logs"                  comment:"Remove stdout output for each request"`
-	NoTorrent             bool     `toml:"no-torrent"               comment:"Disable the torrent file endpoint"`
+	MaxSize                   Bytes    `toml:"max-size"                     comment:"Maximum upload file size"`
+	MaxExpiry                 Duration `toml:"max-expiry"                   comment:"Maximum expiration time (a value of 0s means no expiry)"`
+	UploadMaxMemory           Bytes    `toml:"upload-max-memory"            comment:"Maximum memory to buffer multipart uploads; excess is written to temp files"`
+	AllowHotlink              bool     `toml:"allow-hotlink"                comment:"Allow hot-linking of files"`
+	AllowReferrers            []string `toml:"allow-referrers"              comment:"Allow some referrers even if hot-linking is disabled."`
+	RemoteUploads             bool     `toml:"remote-uploads"               comment:"Enable remote uploads (/upload?url=https://...)"`
+	RemoteUploadsAllowPrivate bool     `toml:"remote-uploads-allow-private" comment:"Allow remote uploads to fetch from private and internal addresses.\nThis lets uploaders read internal services that the server can reach."`
+	NoDirectAgents            bool     `toml:"no-direct-agents"             comment:"Disable serving files directly for wget/curl user agents"`
+	ForceRandomFilename       bool     `toml:"force-random-filename"        comment:"Force all uploads to use a random filename"`
+	RandomFilenameLength      int      `toml:"random-filename-length"`
+	RandomDeleteKeyLength     int      `toml:"random-delete-key-length"`
+	KeepOriginalFilename      bool     `toml:"keep-original-filename"       comment:"Download as the original filename instead of random filename"`
+	NoLogs                    bool     `toml:"no-logs"                      comment:"Remove stdout output for each request"`
+	NoTorrent                 bool     `toml:"no-torrent"                   comment:"Disable the torrent file endpoint"`
 
 	CleanupEvery Duration `toml:"cleanup-every" comment:"How often to clean up expired files. A value of 0 means files will be cleaned up as they are accessed."`
 

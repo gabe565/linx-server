@@ -252,6 +252,7 @@ func Remote(w http.ResponseWriter, r *http.Request) {
 	req.Header.Set("User-Agent", r.UserAgent())
 
 	client := &http.Client{
+		Transport: remoteTransport(),
 		CheckRedirect: func(req *http.Request, _ []*http.Request) error {
 			upReq.filename = filepath.Base(req.URL.Path)
 			return nil
@@ -260,6 +261,9 @@ func Remote(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := client.Do(req) //nolint:gosec
 	if err != nil {
+		if errors.Is(err, errPrivateAddress) {
+			slog.Warn("Blocked remote upload", "error", err)
+		}
 		handlers.ErrorMsg(w, r, http.StatusServiceUnavailable, "Could not retrieve URL")
 		return
 	}

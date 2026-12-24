@@ -8,34 +8,35 @@ import (
 )
 
 const (
-	FlagConfig              = "config"
-	FlagBind                = "bind"
-	FlagFilesPath           = "files-path"
-	FlagMetaPath            = "meta-path"
-	FlagNoLogs              = "no-logs"
-	FlagAuthBasic           = "auth-basic"
-	FlagAllowHotlink        = "allow-hotlink"
-	FlagSiteName            = "site-name"
-	FlagSiteURL             = "site-url"
-	FlagSelifPath           = "selif-path"
-	FlagGracefulShutdown    = "graceful-shutdown"
-	FlagMaxSize             = "max-size"
-	FlagMaxExpiry           = "max-expiry"
-	FlagUploadMaxMemory     = "upload-max-memory"
-	FlagTLSCert             = "tls-cert"
-	FlagTLSKey              = "tls-key"
-	FlagRemoteUploads       = "remote-uploads"
-	FlagAuthFile            = "auth-file"
-	FlagAuthRemoteFile      = "auth-remote-file"
-	FlagNoDirectAgents      = "no-direct-agents"
-	FlagS3Endpoint          = "s3-endpoint"
-	FlagS3Region            = "s3-region"
-	FlagS3Bucket            = "s3-bucket"
-	FlagS3ForcePathStyle    = "s3-force-path-style"
-	FlagForceRandomFilename = "force-random-filename"
-	FlagAuthCookieExpiry    = "auth-cookie-expiry"
-	FlagCustomPagesPath     = "custom-pages-path"
-	FlagCleanupEvery        = "cleanup-every"
+	FlagConfig                    = "config"
+	FlagBind                      = "bind"
+	FlagFilesPath                 = "files-path"
+	FlagMetaPath                  = "meta-path"
+	FlagNoLogs                    = "no-logs"
+	FlagAuthBasic                 = "auth-basic"
+	FlagAllowHotlink              = "allow-hotlink"
+	FlagSiteName                  = "site-name"
+	FlagSiteURL                   = "site-url"
+	FlagSelifPath                 = "selif-path"
+	FlagGracefulShutdown          = "graceful-shutdown"
+	FlagMaxSize                   = "max-size"
+	FlagMaxExpiry                 = "max-expiry"
+	FlagUploadMaxMemory           = "upload-max-memory"
+	FlagTLSCert                   = "tls-cert"
+	FlagTLSKey                    = "tls-key"
+	FlagRemoteUploads             = "remote-uploads"
+	FlagRemoteUploadsAllowPrivate = "remote-uploads-allow-private"
+	FlagAuthFile                  = "auth-file"
+	FlagAuthRemoteFile            = "auth-remote-file"
+	FlagNoDirectAgents            = "no-direct-agents"
+	FlagS3Endpoint                = "s3-endpoint"
+	FlagS3Region                  = "s3-region"
+	FlagS3Bucket                  = "s3-bucket"
+	FlagS3ForcePathStyle          = "s3-force-path-style"
+	FlagForceRandomFilename       = "force-random-filename"
+	FlagAuthCookieExpiry          = "auth-cookie-expiry"
+	FlagCustomPagesPath           = "custom-pages-path"
+	FlagCleanupEvery              = "cleanup-every"
 )
 
 func (c *Config) RegisterBasicFlags(cmd *cobra.Command) {
@@ -85,6 +86,9 @@ func (c *Config) RegisterServeFlags(cmd *cobra.Command) {
 	fs.StringVar(&c.TLS.Cert, FlagTLSCert, c.TLS.Cert, "Path to ssl certificate (for https)")
 	fs.StringVar(&c.TLS.Key, FlagTLSKey, c.TLS.Key, "Path to ssl key (for https)")
 	fs.BoolVar(&c.RemoteUploads, FlagRemoteUploads, c.RemoteUploads, "Enable remote uploads (/upload?url=https://...)")
+	fs.BoolVar(&c.RemoteUploadsAllowPrivate, FlagRemoteUploadsAllowPrivate, c.RemoteUploadsAllowPrivate,
+		"Allow remote uploads to fetch from private and internal addresses",
+	)
 	fs.StringVar(&c.Auth.File, FlagAuthFile, c.Auth.File,
 		"Path to a file containing newline-separated scrypted auth keys",
 	)

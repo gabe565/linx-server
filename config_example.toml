@@ -23,6 +23,9 @@ allow-hotlink = false
 allow-referrers = []
 # Enable remote uploads (/upload?url=https://...)
 remote-uploads = false
+# Allow remote uploads to fetch from private and internal addresses.
+# This lets uploaders read internal services that the server can reach.
+remote-uploads-allow-private = false
 # Disable serving files directly for wget/curl user agents
 no-direct-agents = false
 # Force all uploads to use a random filename
