@@ -1352,6 +1352,18 @@ func TestTorrentDownloadURL(t *testing.T) {
 	assert.Equal(t, "content", w.Body.String())
 }
 
+func TestDeleteWithoutStoredKey(t *testing.T) {
+	r, w := setup(t, nil)
+	_, err := config.StorageBackend.Put(t.Context(), strings.NewReader("content"), "file.txt", 0, backends.PutOptions{})
+	require.NoError(t, err)
+
+	r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodDelete, "/file.txt", nil))
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
+	exists, err := config.StorageBackend.Exists(t.Context(), "file.txt")
+	require.NoError(t, err)
+	assert.True(t, exists)
+}
+
 func TestTorrentHashing(t *testing.T) {
 	const size = 4 * bytefmt.MiB
 	r, _ := setup(t, func() {

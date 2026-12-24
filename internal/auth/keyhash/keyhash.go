@@ -149,8 +149,11 @@ func CheckList(stored []string, request, salt string, appKeys []string, urlSafe 
 	return false, nil
 }
 
+// CheckWithFallback also supports legacy plaintext keys. Empty keys never match.
 func CheckWithFallback(stored, request, salt string, appKeys []string) (bool, error) {
 	switch {
+	case stored == "" || request == "":
+		return false, nil
 	case IsValidHash(stored, true):
 		return Check(stored, request, salt, appKeys, true)
 	case IsValidHash(stored, false):

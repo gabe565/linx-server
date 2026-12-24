@@ -161,6 +161,14 @@ func TestCheckWithFallback(t *testing.T) {
 	assert.False(t, ok)
 }
 
+func TestCheckWithFallbackEmpty(t *testing.T) {
+	for _, keys := range [][2]string{{"", ""}, {"", "key"}, {"key", ""}} {
+		ok, err := CheckWithFallback(keys[0], keys[1], "", nil)
+		require.NoError(t, err)
+		assert.False(t, ok, "%q", keys)
+	}
+}
+
 func TestCheckListInvalidHash(t *testing.T) {
 	_, err := CheckList([]string{KeyPrefix + "not-base64!"}, "anything", "", nil, false)
 	require.Error(t, err)

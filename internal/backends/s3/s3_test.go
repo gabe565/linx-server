@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,6 +17,67 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func newTestBackend(t *testing.T, endpoint string) Backend {
+	t.Helper()
+	t.Setenv("AWS_ACCESS_KEY_ID", "test")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
+	b, err := New(t.Context(), "bucket", "us-east-1", endpoint, true, time.Hour, 4*bytefmt.GiB)
+	require.NoError(t, err)
+	return b
+}
+
+func TestClaimIsHidden(t *testing.T) {
+	var mu sync.Mutex
+	objects := make(map[string]struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		_, exists := objects[r.URL.Path]
+		switch {
+		case r.Method == http.MethodDelete:
+			delete(objects, r.URL.Path)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		case r.Method != http.MethodPut && !exists:
+			w.WriteHeader(http.StatusNotFound)
+			return
+		case r.Method == http.MethodPut && exists && r.Header.Get("If-None-Match") == "*":
+			w.WriteHeader(http.StatusPreconditionFailed)
+			return
+		case r.Method == http.MethodPut:
+			objects[r.URL.Path] = struct{}{}
+		}
+		w.Header().Set("ETag", `"etag"`)
+		w.Header().Set("Last-Modified", time.Now().UTC().Format(http.TimeFormat))
+	}))
+	t.Cleanup(srv.Close)
+	b := newTestBackend(t, srv.URL)
+
+	const key, claimKey = "file.txt", backends.ClaimPrefix + "file.txt"
+	_, err := b.Put(t.Context(), strings.NewReader("content"), key, 7, backends.PutOptions{BurnAfterRead: true})
+	require.NoError(t, err)
+	claimed, err := b.Claim(t.Context(), key)
+	require.NoError(t, err)
+	require.True(t, claimed)
+
+	_, err = b.Head(t.Context(), claimKey)
+	require.ErrorIs(t, err, backends.ErrNotFound)
+	_, _, err = b.Get(t.Context(), claimKey)
+	require.ErrorIs(t, err, backends.ErrNotFound)
+	exists, err := b.Exists(t.Context(), claimKey)
+	require.NoError(t, err)
+	assert.False(t, exists)
+	require.ErrorIs(t, b.Delete(t.Context(), claimKey), backends.ErrNotFound)
+
+	claimed, err = b.Claim(t.Context(), key)
+	require.NoError(t, err)
+	assert.False(t, claimed, "claim should still be held")
+
+	require.NoError(t, b.Delete(t.Context(), key))
+	assert.Empty(t, objects, "deleting the file should release its claim")
+}
 
 func TestPutUnknownSize(t *testing.T) {
 	var parts atomic.Int64
@@ -36,12 +99,7 @@ func TestPutUnknownSize(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	t.Setenv("AWS_ACCESS_KEY_ID", "test")
-	t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
-
-	const maxSize = 4 * bytefmt.GiB
-	b, err := New(t.Context(), "bucket", "us-east-1", srv.URL, true, time.Hour, maxSize)
-	require.NoError(t, err)
+	b := newTestBackend(t, srv.URL)
 
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)

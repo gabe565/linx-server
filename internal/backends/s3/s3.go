@@ -37,6 +37,12 @@ type Backend struct {
 	partSize        uint64
 }
 
+// isClaim reports whether key names a claim. Claims share the bucket with
+// uploads, so they must be hidden from requests.
+func isClaim(key string) bool {
+	return strings.HasPrefix(key, backends.ClaimPrefix)
+}
+
 func (b Backend) Claim(ctx context.Context, key string) (bool, error) {
 	var opts minio.PutObjectOptions
 	opts.SetMatchETagExcept("*")
@@ -58,6 +64,9 @@ func (b Backend) Claim(ctx context.Context, key string) (bool, error) {
 }
 
 func (b Backend) Delete(ctx context.Context, key string) error {
+	if isClaim(key) {
+		return backends.ErrNotFound
+	}
 	if err := b.client.RemoveObject(ctx, b.bucket, key, minio.RemoveObjectOptions{}); err != nil {
 		return err
 	}
@@ -65,6 +74,9 @@ func (b Backend) Delete(ctx context.Context, key string) error {
 }
 
 func (b Backend) Exists(ctx context.Context, key string) (bool, error) {
+	if isClaim(key) {
+		return false, nil
+	}
 	_, err := b.client.StatObject(ctx, b.bucket, key, minio.StatObjectOptions{})
 	if err != nil {
 		if minio.ToErrorResponse(err).StatusCode == http.StatusNotFound {
@@ -76,6 +88,9 @@ func (b Backend) Exists(ctx context.Context, key string) (bool, error) {
 }
 
 func (b Backend) Head(ctx context.Context, key string) (backends.Metadata, error) {
+	if isClaim(key) {
+		return backends.Metadata{}, backends.ErrNotFound
+	}
 	info, err := b.client.StatObject(ctx, b.bucket, key, minio.StatObjectOptions{})
 	if err != nil {
 		if minio.ToErrorResponse(err).StatusCode == http.StatusNotFound {
@@ -88,6 +103,9 @@ func (b Backend) Head(ctx context.Context, key string) (backends.Metadata, error
 }
 
 func (b Backend) Get(ctx context.Context, key string) (backends.Metadata, io.ReadCloser, error) {
+	if isClaim(key) {
+		return backends.Metadata{}, nil, backends.ErrNotFound
+	}
 	obj, err := b.client.GetObject(ctx, b.bucket, key, minio.GetObjectOptions{})
 	if err != nil {
 		if minio.ToErrorResponse(err).StatusCode == http.StatusNotFound {
@@ -247,7 +265,7 @@ func (b Backend) List(ctx context.Context) iter.Seq2[string, error] {
 				return
 			}
 
-			if strings.HasPrefix(item.Key, backends.ClaimPrefix) {
+			if isClaim(item.Key) {
 				continue
 			}
 
