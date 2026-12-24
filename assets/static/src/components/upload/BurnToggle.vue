@@ -2,6 +2,7 @@
   <Tooltip>
     <TooltipTrigger as-child>
       <Toggle
+        type="button"
         variant="outline"
         :model-value="model"
         @update:model-value="(v) => (model = !!v)"

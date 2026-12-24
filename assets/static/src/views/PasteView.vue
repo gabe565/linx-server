@@ -30,6 +30,7 @@
             <Tooltip v-if="canOverwriteExisting">
               <TooltipTrigger as-child>
                 <Toggle
+                  type="button"
                   variant="outline"
                   :model-value="config.overwrite"
                   @update:model-value="(v) => (config.overwrite = !!v)"
