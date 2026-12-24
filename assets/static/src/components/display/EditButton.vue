@@ -37,6 +37,7 @@ const edit = () => {
   config.content = props.content;
   config.editTargetFilename = props.meta.filename;
   config.editDeleteKey = existing?.delete_key ?? "";
+  config.editPassword = existing?.access_key ?? "";
   config.overwrite = !!existing?.delete_key;
   router.push({ path: "/paste" });
 };

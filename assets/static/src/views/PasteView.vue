@@ -47,7 +47,7 @@
               </TooltipContent>
             </Tooltip>
 
-            <PasswordInput v-model="config.password" class="w-full sm:w-50 ml-auto" />
+            <PasswordInput v-model="password" class="w-full sm:w-50 ml-auto" />
             <ExpirySelect
               v-model="config.expiry"
               :options="config.site?.expiration_times"
@@ -112,6 +112,15 @@ const router = useRouter();
 const showAuth = ref(false);
 const canOverwriteExisting = computed(() => !!config.editTargetFilename && !!config.editDeleteKey);
 
+// Kept separate so an edited file's password isn't reused for new uploads.
+const password = computed({
+  get: () => (config.editTargetFilename ? config.editPassword : config.password),
+  set: (v) => {
+    if (config.editTargetFilename) config.editPassword = v;
+    else config.password = v;
+  },
+});
+
 const doUpload = async () => {
   const file = new File([config.content], config.filename + "." + config.extension);
   try {
@@ -122,14 +131,14 @@ const doUpload = async () => {
             filename: config.editTargetFilename,
             deleteKey: config.editDeleteKey,
             expiry: config.expiry,
-            password: config.password,
+            password: password.value,
             burnAfterRead: config.burnAfterRead,
             saveOriginalName: false,
           })
         : await upload.uploadFile({
             file,
             expiry: config.expiry,
-            password: config.password,
+            password: password.value,
             burnAfterRead: config.burnAfterRead,
             saveOriginalName: false,
           });
@@ -149,6 +158,7 @@ const doUpload = async () => {
     config.extension = "txt";
     config.editTargetFilename = "";
     config.editDeleteKey = "";
+    config.editPassword = "";
     config.overwrite = false;
     await router.push(`/${res.filename}`);
   } catch (err) {

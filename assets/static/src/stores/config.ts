@@ -38,6 +38,7 @@ export const useConfigStore = defineStore(
     const overwrite = ref(false);
     const editTargetFilename = ref("");
     const editDeleteKey = ref("");
+    const editPassword = ref("");
     const content = ref("");
 
     return {
@@ -52,6 +53,7 @@ export const useConfigStore = defineStore(
       overwrite,
       editTargetFilename,
       editDeleteKey,
+      editPassword,
       content,
     };
   },
