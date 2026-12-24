@@ -127,8 +127,8 @@ func Setup() (*chi.Mux, error) {
 			r.Get("/upload", upload.Remote)
 			r.Get("/upload/{name}", upload.Remote)
 
-			if config.Default.Auth.RemoteFile != "" {
-				config.RemoteAuthKeys = apikeys.ReadAuthKeys(config.Default.Auth.RemoteFile)
+			if authFile := config.Default.Auth.RemoteAuthFile(); authFile != "" {
+				config.RemoteAuthKeys = apikeys.ReadAuthKeys(authFile)
 			}
 		}
 

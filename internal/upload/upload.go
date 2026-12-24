@@ -204,8 +204,11 @@ func PUTHandler(w http.ResponseWriter, r *http.Request) {
 
 //nolint:gosec // Upload routes are wrapped with server.LimitBodySize(MaxSize).
 func Remote(w http.ResponseWriter, r *http.Request) {
-	if config.Default.Auth.RemoteFile != "" {
+	if config.Default.Auth.RemoteAuthFile() != "" {
 		key := util.TryPathUnescape(r.FormValue("key"))
+		if key == "" {
+			key = util.TryPathUnescape(r.Header.Get("Linx-Api-Key"))
+		}
 		if key == "" && config.Default.Auth.Basic {
 			_, password, ok := r.BasicAuth()
 			if ok {

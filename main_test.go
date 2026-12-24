@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -1165,4 +1167,66 @@ func TestPostBurnAfterRead(t *testing.T) {
 	r.ServeHTTP(w, req)
 	assertResponse(t, w, http.StatusOK, "application/json")
 	assert.Contains(t, w.Body.String(), `"burn_after_read":true`)
+}
+
+func TestRemoteUploadAuth(t *testing.T) {
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "content")
+	}))
+	t.Cleanup(remote.Close)
+
+	writeAuthFile := func(t *testing.T, key string) string {
+		t.Helper()
+		hash, err := keyhash.Hash(key, "", nil, false)
+		require.NoError(t, err)
+		p := filepath.Join(t.TempDir(), "auth")
+		require.NoError(t, os.WriteFile(p, []byte(hash+"\n"), 0o600))
+		return p
+	}
+
+	const authKey, remoteKey = "auth-key", "remote-key"
+	tests := []struct {
+		name             string
+		auth, remoteAuth bool
+		key              string
+		want             int
+	}{
+		{"no auth", false, false, "", http.StatusOK},
+		{"auth file without key", true, false, "", http.StatusUnauthorized},
+		{"auth file with wrong key", true, false, "wrong", http.StatusUnauthorized},
+		{"auth file with key", true, false, authKey, http.StatusOK},
+		{"remote file without key", false, true, "", http.StatusUnauthorized},
+		{"remote file with key", false, true, remoteKey, http.StatusOK},
+		{"remote file takes precedence", true, true, authKey, http.StatusUnauthorized},
+		{"both files with remote key", true, true, remoteKey, http.StatusOK},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mux, _ := setup(t, func() {
+				config.Default.RemoteUploads = true
+				config.Default.RemoteUploadsAllowPrivate = true
+				config.Default.Limit.UploadMaxRequests = 100
+				if tt.auth {
+					config.Default.Auth.File = writeAuthFile(t, authKey)
+				}
+				if tt.remoteAuth {
+					config.Default.Auth.RemoteFile = writeAuthFile(t, remoteKey)
+				}
+			})
+
+			do := func(query url.Values, header string) int {
+				query.Set("url", remote.URL+"/file.txt")
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/upload?"+query.Encode(), nil)
+				req.Header.Set("Accept", "application/json")
+				if header != "" {
+					req.Header.Set("Linx-Api-Key", header)
+				}
+				w := httptest.NewRecorder()
+				mux.ServeHTTP(w, req)
+				return w.Code
+			}
+			assert.Equal(t, tt.want, do(url.Values{"key": {tt.key}}, ""), "query")
+			assert.Equal(t, tt.want, do(url.Values{}, tt.key), "header")
+		})
+	}
 }

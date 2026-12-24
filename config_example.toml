@@ -59,7 +59,7 @@ app-previous-keys = []
   basic = false
   # Path to a file containing newline-separated scrypted auth keys
   file = ''
-  # Path to a file containing newline-separated scrypted auth keys for remote uploads
+  # Path to a file containing newline-separated scrypted auth keys for remote uploads (defaults to the auth file)
   remote-file = ''
 
 # S3-compatible storage configuration

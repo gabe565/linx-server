@@ -13,7 +13,7 @@ linx-server [flags]
       --auth-basic[=true|false]                     Allow logging in with basic auth password
       --auth-cookie-expiry duration                 Expiration time for access key cookies in seconds (set 0 to use session cookies)
       --auth-file string                            Path to a file containing newline-separated scrypted auth keys
-      --auth-remote-file string                     Path to a file containing newline-separated scrypted auth keys for remote uploads
+      --auth-remote-file string                     Path to a file containing newline-separated scrypted auth keys for remote uploads (defaults to the auth file)
       --bind string                                 Host to bind to (default "127.0.0.1:8080")
       --cleanup-every duration                      How often to clean up expired files. A value of 0 means files will be cleaned up as they are accessed. (default 1h0m0s)
   -c, --config string                               Path to the config file (default "$HOME/.config/linx-server/config.toml")

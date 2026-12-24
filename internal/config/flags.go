@@ -93,7 +93,7 @@ func (c *Config) RegisterServeFlags(cmd *cobra.Command) {
 		"Path to a file containing newline-separated scrypted auth keys",
 	)
 	fs.StringVar(&c.Auth.RemoteFile, FlagAuthRemoteFile, c.Auth.RemoteFile,
-		"Path to a file containing newline-separated scrypted auth keys for remote uploads",
+		"Path to a file containing newline-separated scrypted auth keys for remote uploads (defaults to the auth file)",
 	)
 	fs.BoolVar(&c.NoDirectAgents, FlagNoDirectAgents, c.NoDirectAgents,
 		"Disable serving files directly for wget/curl user agents",

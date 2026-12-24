@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -63,7 +64,12 @@ type Auth struct {
 	CookieExpiry Duration `toml:"cookie-expiry" comment:"Expiration time for access key cookies (set to 0s to use session cookies)"`
 	Basic        bool     `toml:"basic"         comment:"Allow logging in with basic auth password"`
 	File         string   `toml:"file"          comment:"Path to a file containing newline-separated scrypted auth keys"`
-	RemoteFile   string   `toml:"remote-file"   comment:"Path to a file containing newline-separated scrypted auth keys for remote uploads"`
+	RemoteFile   string   `toml:"remote-file"   comment:"Path to a file containing newline-separated scrypted auth keys for remote uploads (defaults to the auth file)"`
+}
+
+// RemoteAuthFile returns the auth file that protects remote uploads.
+func (a Auth) RemoteAuthFile() string {
+	return cmp.Or(a.RemoteFile, a.File)
 }
 
 type S3 struct {
