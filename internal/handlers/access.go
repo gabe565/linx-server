@@ -105,22 +105,30 @@ func SetAccessKeyCookies(w http.ResponseWriter, r *http.Request, fileName, value
 		Name:     AccessKeyHeader,
 		Value:    url.PathEscape(value),
 		HttpOnly: true,
-		Domain:   u.Hostname(),
 		Expires:  expires,
 		Secure:   u.Scheme == "https",
 		SameSite: http.SameSiteLaxMode,
 	}
 
-	cookie.Path = path.Join(u.Path, fileName)
-	http.SetCookie(w, &cookie)
-
-	cookie.Path = path.Join(u.Path, config.Default.SelifPath, fileName)
-	http.SetCookie(w, &cookie)
-
+	setAccessKeyCookie(w, cookie, u.Hostname(), path.Join(u.Path, fileName))
+	setAccessKeyCookie(w, cookie, u.Hostname(), path.Join(u.Path, config.Default.SelifPath, fileName))
 	if !config.Default.NoTorrent {
-		cookie.Path = path.Join(u.Path, "torrent", fileName)
-		http.SetCookie(w, &cookie)
+		setAccessKeyCookie(w, cookie, u.Hostname(), path.Join(u.Path, "torrent", fileName))
 	}
+}
+
+// setAccessKeyCookie also removes the cookie that older versions shared with subdomains.
+//
+//nolint:gosec
+func setAccessKeyCookie(w http.ResponseWriter, cookie http.Cookie, host, cookiePath string) {
+	cookie.Path = cookiePath
+
+	// Must come first, since browsers treat both cookies as the same one if the host is an IP
+	legacy := cookie
+	legacy.Value, legacy.Domain, legacy.MaxAge = "", host, -1
+	http.SetCookie(w, &legacy)
+
+	http.SetCookie(w, &cookie)
 }
 
 func IsDirectUA(r *http.Request) bool {
