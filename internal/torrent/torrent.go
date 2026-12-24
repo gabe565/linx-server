@@ -43,14 +43,15 @@ func HashPiece(piece []byte) []byte {
 	return h.Sum(nil)
 }
 
-func CreateTorrent(fileName string, pieces Pieces, r *http.Request) ([]byte, error) {
+// CreateTorrent encodes a torrent that shows displayName and downloads fileName.
+func CreateTorrent(fileName, displayName string, pieces Pieces, r *http.Request) ([]byte, error) {
 	url := headers.GetSelifURL(r, fileName)
 	return bencode.EncodeBytes(&Torrent{
 		Encoding: "UTF-8",
 		Info: Info{
 			PieceLength: PieceLength,
 			Pieces:      pieces.Hashes,
-			Name:        fileName,
+			Name:        displayName,
 			Length:      pieces.Length,
 		},
 		URLList: []string{url.String()},
@@ -118,16 +119,17 @@ func FileTorrentHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	displayName := fileName
 	if metadata.OriginalName != "" {
-		fileName = metadata.OriginalName
+		displayName = metadata.OriginalName
 	}
 
-	encoded, err := CreateTorrent(fileName, pieces, r)
+	encoded, err := CreateTorrent(fileName, displayName, pieces, r)
 	if err != nil {
 		handlers.ErrorMsg(w, r, http.StatusInternalServerError, "Could not create torrent")
 		return
 	}
 
-	w.Header().Set(`Content-Disposition`, util.EncodeContentDisposition("attachment", fileName+".torrent"))
+	w.Header().Set(`Content-Disposition`, util.EncodeContentDisposition("attachment", displayName+".torrent"))
 	http.ServeContent(w, r, "", time.Now(), bytes.NewReader(encoded))
 }

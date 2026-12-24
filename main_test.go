@@ -25,11 +25,13 @@ import (
 	"gabe565.com/linx-server/internal/config"
 	"gabe565.com/linx-server/internal/server"
 	"gabe565.com/linx-server/internal/template"
+	"gabe565.com/linx-server/internal/torrent"
 	"gabe565.com/linx-server/internal/upload"
 	"gabe565.com/utils/bytefmt"
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/zeebo/bencode"
 )
 
 type RespOkJSON struct {
@@ -1316,6 +1318,38 @@ func (c *countingBackend) Get(ctx context.Context, key string) (backends.Metadat
 		return m, f, err
 	}
 	return m, countingFile{f, &c.n}, nil
+}
+
+func TestTorrentDownloadURL(t *testing.T) {
+	r, w := setup(t, func() {
+		config.Default.ForceRandomFilename = true
+	})
+
+	req := httptest.NewRequestWithContext(t.Context(),
+		http.MethodPut, "/upload/my%20photo.txt", strings.NewReader("content"),
+	)
+	req.Header.Set("Accept", "application/json")
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	var res RespOkJSON
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &res))
+	require.NotEqual(t, res.OriginalName, res.Filename)
+
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/torrent/"+res.Filename, nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Header().Get("Content-Disposition"), url.PathEscape(res.OriginalName)+".torrent")
+	var decoded torrent.Torrent
+	require.NoError(t, bencode.DecodeBytes(w.Body.Bytes(), &decoded))
+	assert.Equal(t, res.OriginalName, decoded.Info.Name)
+	require.Len(t, decoded.URLList, 1)
+
+	u, err := url.Parse(decoded.URLList[0])
+	require.NoError(t, err)
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, u.EscapedPath(), nil))
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "content", w.Body.String())
 }
 
 func TestTorrentHashing(t *testing.T) {

@@ -31,13 +31,13 @@ func TestCreateTorrent(t *testing.T) {
 
 	pieces, err := HashPieces(t.Context(), f)
 	require.NoError(t, err)
-	encoded, err := CreateTorrent(filepath.Base(tmpFile), pieces, nil)
+	encoded, err := CreateTorrent(filepath.Base(tmpFile), "original.txt", pieces, nil)
 	require.NoError(t, err)
 
 	require.NoError(t, bencode.DecodeBytes(encoded, &decoded))
 
 	assert.Equal(t, "UTF-8", decoded.Encoding)
-	assert.Equal(t, filepath.Base(tmpFile), decoded.Info.Name)
+	assert.Equal(t, "original.txt", decoded.Info.Name)
 	assert.NotZero(t, decoded.Info.PieceLength, "expected a piece length")
 	assert.NotEmpty(t, decoded.Info.Pieces, "expected at least one piece")
 	assert.NotZero(t, decoded.Info.Length, "invalid length")
@@ -57,7 +57,7 @@ func TestCreateTorrentWithImage(t *testing.T) {
 
 	pieces, err := HashPieces(t.Context(), &buf)
 	require.NoError(t, err)
-	encoded, err := CreateTorrent("test.png", pieces, nil)
+	encoded, err := CreateTorrent("test.png", "test.png", pieces, nil)
 	require.NoError(t, err)
 
 	require.NoError(t, bencode.DecodeBytes(encoded, &decoded))
