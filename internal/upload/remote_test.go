@@ -43,7 +43,7 @@ func TestRemote(t *testing.T) {
 		t.Helper()
 		requests = 0
 		config.Default = config.New()
-		config.Default.RemoteUploadsAllowPrivate = allowPrivate
+		config.Default.RemoteUpload.AllowPrivate = allowPrivate
 		config.StorageBackend = localfs.New(t.TempDir(), t.TempDir())
 	}
 
@@ -135,7 +135,7 @@ func setupRemote(t *testing.T, handler http.HandlerFunc) *httptest.Server {
 		config.Default, config.StorageBackend = origConfig, origBackend
 	})
 	config.Default = config.New()
-	config.Default.RemoteUploadsAllowPrivate = true
+	config.Default.RemoteUpload.AllowPrivate = true
 	config.StorageBackend = localfs.New(t.TempDir(), t.TempDir())
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)

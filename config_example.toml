@@ -21,11 +21,6 @@ upload-max-memory = '32 MiB'
 allow-hotlink = false
 # Allow some referrers even if hot-linking is disabled.
 allow-referrers = []
-# Enable remote uploads (/upload?url=https://...)
-remote-uploads = false
-# Allow remote uploads to fetch from private and internal addresses.
-# This lets uploaders read internal services that the server can reach.
-remote-uploads-allow-private = false
 # Disable serving files directly for wget/curl user agents
 no-direct-agents = false
 # Force all uploads to use a random filename
@@ -59,8 +54,16 @@ app-previous-keys = []
   basic = false
   # Path to a file containing newline-separated scrypted auth keys
   file = ''
+
+# Upload files by URL
+[remote-upload]
+  # Enable remote uploads (/upload?url=https://...)
+  enabled = false
+  # Allow fetching from private and internal addresses.
+  # This lets uploaders read internal services that the server can reach.
+  allow-private = false
   # Path to a file containing newline-separated scrypted auth keys for remote uploads (defaults to the auth file)
-  remote-file = ''
+  auth-file = ''
 
 # S3-compatible storage configuration
 [s3]

@@ -1508,8 +1508,8 @@ func TestTorrentHashing(t *testing.T) {
 
 func TestFormBodyLimit(t *testing.T) {
 	r, _ := setup(t, func() {
-		config.Default.RemoteUploads = true
-		config.Default.Auth.RemoteFile = writeAuthFile(t, "remote-key")
+		config.Default.RemoteUpload.Enabled = true
+		config.Default.RemoteUpload.AuthFile = writeAuthFile(t, "remote-key")
 	})
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/upload/file.txt", strings.NewReader("content"))
@@ -1626,14 +1626,14 @@ func TestRemoteUploadAuth(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			mux, _ := setup(t, func() {
-				config.Default.RemoteUploads = true
-				config.Default.RemoteUploadsAllowPrivate = true
+				config.Default.RemoteUpload.Enabled = true
+				config.Default.RemoteUpload.AllowPrivate = true
 				config.Default.Limit.UploadMaxRequests = 100
 				if tt.auth {
 					config.Default.Auth.File = writeAuthFile(t, authKey)
 				}
 				if tt.remoteAuth {
-					config.Default.Auth.RemoteFile = writeAuthFile(t, remoteKey)
+					config.Default.RemoteUpload.AuthFile = writeAuthFile(t, remoteKey)
 				}
 			})
 

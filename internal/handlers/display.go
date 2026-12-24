@@ -72,7 +72,7 @@ func FileDisplay(w http.ResponseWriter, r *http.Request, fileName string, metada
 		switch {
 		case metadata.BurnAfterRead:
 			w.Header().Set("Cache-Control", "no-store")
-		case metadata.AccessKey != "" || config.Default.Auth.File != "" || config.Default.Auth.RemoteFile != "":
+		case metadata.AccessKey != "" || config.Default.RemoteAuthFile() != "":
 			w.Header().Set("Cache-Control", "private, no-cache")
 		default:
 			w.Header().Set("Cache-Control", "public, no-cache")

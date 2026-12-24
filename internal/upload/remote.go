@@ -53,7 +53,7 @@ var (
 )
 
 func remoteTransport() http.RoundTripper {
-	if config.Default.RemoteUploadsAllowPrivate {
+	if config.Default.RemoteUpload.AllowPrivate {
 		return http.DefaultTransport
 	}
 	return publicTransport

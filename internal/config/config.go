@@ -22,20 +22,18 @@ type Config struct {
 	TrustedProxies   []string `toml:"trusted-proxies"    comment:"CIDR ranges of reverse proxies whose X-Forwarded-For headers are trusted"`
 	GracefulShutdown Duration `toml:"graceful-shutdown"  comment:"Maximum time to wait for requests to finish during shutdown"`
 
-	MaxSize                   Bytes    `toml:"max-size"                     comment:"Maximum upload file size"`
-	MaxExpiry                 Duration `toml:"max-expiry"                   comment:"Maximum expiration time (a value of 0s means no expiry)"`
-	UploadMaxMemory           Bytes    `toml:"upload-max-memory"            comment:"Maximum memory to buffer multipart uploads; excess is written to temp files"`
-	AllowHotlink              bool     `toml:"allow-hotlink"                comment:"Allow hot-linking of files"`
-	AllowReferrers            []string `toml:"allow-referrers"              comment:"Allow some referrers even if hot-linking is disabled."`
-	RemoteUploads             bool     `toml:"remote-uploads"               comment:"Enable remote uploads (/upload?url=https://...)"`
-	RemoteUploadsAllowPrivate bool     `toml:"remote-uploads-allow-private" comment:"Allow remote uploads to fetch from private and internal addresses.\nThis lets uploaders read internal services that the server can reach."`
-	NoDirectAgents            bool     `toml:"no-direct-agents"             comment:"Disable serving files directly for wget/curl user agents"`
-	ForceRandomFilename       bool     `toml:"force-random-filename"        comment:"Force all uploads to use a random filename"`
-	RandomFilenameLength      int      `toml:"random-filename-length"`
-	RandomDeleteKeyLength     int      `toml:"random-delete-key-length"`
-	KeepOriginalFilename      bool     `toml:"keep-original-filename"       comment:"Download as the original filename instead of random filename"`
-	NoLogs                    bool     `toml:"no-logs"                      comment:"Remove stdout output for each request"`
-	NoTorrent                 bool     `toml:"no-torrent"                   comment:"Disable the torrent file endpoint"`
+	MaxSize               Bytes    `toml:"max-size"                 comment:"Maximum upload file size"`
+	MaxExpiry             Duration `toml:"max-expiry"               comment:"Maximum expiration time (a value of 0s means no expiry)"`
+	UploadMaxMemory       Bytes    `toml:"upload-max-memory"        comment:"Maximum memory to buffer multipart uploads; excess is written to temp files"`
+	AllowHotlink          bool     `toml:"allow-hotlink"            comment:"Allow hot-linking of files"`
+	AllowReferrers        []string `toml:"allow-referrers"          comment:"Allow some referrers even if hot-linking is disabled."`
+	NoDirectAgents        bool     `toml:"no-direct-agents"         comment:"Disable serving files directly for wget/curl user agents"`
+	ForceRandomFilename   bool     `toml:"force-random-filename"    comment:"Force all uploads to use a random filename"`
+	RandomFilenameLength  int      `toml:"random-filename-length"`
+	RandomDeleteKeyLength int      `toml:"random-delete-key-length"`
+	KeepOriginalFilename  bool     `toml:"keep-original-filename"   comment:"Download as the original filename instead of random filename"`
+	NoLogs                bool     `toml:"no-logs"                  comment:"Remove stdout output for each request"`
+	NoTorrent             bool     `toml:"no-torrent"               comment:"Disable the torrent file endpoint"`
 
 	CleanupEvery Duration `toml:"cleanup-every" comment:"How often to clean up expired files. A value of 0 means files will be cleaned up as they are accessed."`
 
@@ -44,15 +42,21 @@ type Config struct {
 	AppKey          string   `toml:"app-key"           comment:"Optional secret used to hash per-file access/delete keys."`
 	AppPreviousKeys []string `toml:"app-previous-keys" comment:"Previously-used app-keys, still accepted during rotation."`
 
-	TLS    TLS    `toml:"tls"    comment:"TLS (HTTPS) configuration"`
-	Auth   Auth   `toml:"auth"`
-	S3     S3     `toml:"s3"     comment:"S3-compatible storage configuration"`
-	Limit  Limit  `toml:"limit"  comment:"Configure rate limits"`
-	Header Header `toml:"header" comment:"Modify request/response headers"`
+	TLS          TLS          `toml:"tls"           comment:"TLS (HTTPS) configuration"`
+	Auth         Auth         `toml:"auth"`
+	RemoteUpload RemoteUpload `toml:"remote-upload" comment:"Upload files by URL"`
+	S3           S3           `toml:"s3"            comment:"S3-compatible storage configuration"`
+	Limit        Limit        `toml:"limit"         comment:"Configure rate limits"`
+	Header       Header       `toml:"header"        comment:"Modify request/response headers"`
 }
 
 func (c *Config) AppKeys() []string {
 	return append([]string{c.AppKey}, c.AppPreviousKeys...)
+}
+
+// RemoteAuthFile returns the auth file that protects remote uploads.
+func (c *Config) RemoteAuthFile() string {
+	return cmp.Or(c.RemoteUpload.AuthFile, c.Auth.File)
 }
 
 type TLS struct {
@@ -64,12 +68,12 @@ type Auth struct {
 	CookieExpiry Duration `toml:"cookie-expiry" comment:"Expiration time for access key cookies (set to 0s to use session cookies)"`
 	Basic        bool     `toml:"basic"         comment:"Allow logging in with basic auth password"`
 	File         string   `toml:"file"          comment:"Path to a file containing newline-separated scrypted auth keys"`
-	RemoteFile   string   `toml:"remote-file"   comment:"Path to a file containing newline-separated scrypted auth keys for remote uploads (defaults to the auth file)"`
 }
 
-// RemoteAuthFile returns the auth file that protects remote uploads.
-func (a Auth) RemoteAuthFile() string {
-	return cmp.Or(a.RemoteFile, a.File)
+type RemoteUpload struct {
+	Enabled      bool   `toml:"enabled"       comment:"Enable remote uploads (/upload?url=https://...)"`
+	AllowPrivate bool   `toml:"allow-private" comment:"Allow fetching from private and internal addresses.\nThis lets uploaders read internal services that the server can reach."`
+	AuthFile     string `toml:"auth-file"     comment:"Path to a file containing newline-separated scrypted auth keys for remote uploads (defaults to the auth file)"`
 }
 
 type S3 struct {

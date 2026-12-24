@@ -89,3 +89,40 @@ func TestLoad_Precedence(t *testing.T) {
 	assert.Equal(t, Bytes(1500000), c.MaxSize)
 	assert.Equal(t, 2*time.Hour, c.MaxExpiry.Duration)
 }
+
+func TestLoad_DeprecatedRemoteUpload(t *testing.T) {
+	const oldFile = "remote-uploads = true\n[auth]\nremote-file = 'old-file'\n"
+	const newFile = "[remote-upload]\nenabled = false\nauth-file = 'new-file'\n"
+	want := RemoteUpload{Enabled: true, AuthFile: "old-file"}
+
+	t.Run("file", func(t *testing.T) {
+		assert.Equal(t, want, load(t, oldFile).RemoteUpload)
+	})
+
+	t.Run("env", func(t *testing.T) {
+		t.Setenv("LINX_REMOTE_UPLOADS", "true")
+		t.Setenv("LINX_AUTH_REMOTE_FILE", "old-file")
+		assert.Equal(t, want, load(t, "").RemoteUpload)
+		assert.Equal(t, want, load(t, newFile).RemoteUpload,
+			"old envs should override new file values")
+	})
+
+	t.Run("flags", func(t *testing.T) {
+		args := []string{"--remote-uploads", "--auth-remote-file=old-file"}
+		assert.Equal(t, want, load(t, "", args...).RemoteUpload)
+		assert.Equal(t, want, load(t, newFile, args...).RemoteUpload,
+			"old flags should override new file values")
+	})
+
+	t.Run("new values win", func(t *testing.T) {
+		c := load(t, oldFile+newFile)
+		assert.Equal(t, RemoteUpload{AuthFile: "new-file"}, c.RemoteUpload)
+
+		t.Setenv("LINX_REMOTE_UPLOAD_AUTH_FILE", "new-env")
+		assert.Equal(t, "new-env", load(t, oldFile).RemoteUpload.AuthFile)
+	})
+
+	t.Run("empty auth file does not replace the old one", func(t *testing.T) {
+		assert.Equal(t, "old-file", load(t, oldFile+"[remote-upload]\nauth-file = ''\n").RemoteUpload.AuthFile)
+	})
+}

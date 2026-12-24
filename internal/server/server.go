@@ -130,12 +130,12 @@ func Setup() (*chi.Mux, error) {
 		r.Post("/upload", upload.POSTHandler)
 		r.Put("/upload", upload.PUTHandler)
 		r.Put("/upload/{name}", upload.PUTHandler)
-		if config.Default.RemoteUploads {
+		if config.Default.RemoteUpload.Enabled {
 			limitForm := LimitBodySize(maxFormSize)
 			r.With(limitForm).Get("/upload", upload.Remote)
 			r.With(limitForm).Get("/upload/{name}", upload.Remote)
 
-			if authFile := config.Default.Auth.RemoteAuthFile(); authFile != "" {
+			if authFile := config.Default.RemoteAuthFile(); authFile != "" {
 				config.RemoteAuthKeys = apikeys.ReadAuthKeys(authFile)
 			}
 		}

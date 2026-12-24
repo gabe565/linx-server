@@ -4,39 +4,44 @@ import (
 	"os"
 	"strings"
 
+	"gabe565.com/utils/must"
 	"github.com/spf13/cobra"
 )
 
 const (
-	FlagConfig                    = "config"
-	FlagBind                      = "bind"
-	FlagFilesPath                 = "files-path"
-	FlagMetaPath                  = "meta-path"
-	FlagNoLogs                    = "no-logs"
-	FlagAuthBasic                 = "auth-basic"
-	FlagAllowHotlink              = "allow-hotlink"
-	FlagSiteName                  = "site-name"
-	FlagSiteURL                   = "site-url"
-	FlagSelifPath                 = "selif-path"
-	FlagGracefulShutdown          = "graceful-shutdown"
-	FlagMaxSize                   = "max-size"
-	FlagMaxExpiry                 = "max-expiry"
-	FlagUploadMaxMemory           = "upload-max-memory"
-	FlagTLSCert                   = "tls-cert"
-	FlagTLSKey                    = "tls-key"
-	FlagRemoteUploads             = "remote-uploads"
-	FlagRemoteUploadsAllowPrivate = "remote-uploads-allow-private"
-	FlagAuthFile                  = "auth-file"
-	FlagAuthRemoteFile            = "auth-remote-file"
-	FlagNoDirectAgents            = "no-direct-agents"
-	FlagS3Endpoint                = "s3-endpoint"
-	FlagS3Region                  = "s3-region"
-	FlagS3Bucket                  = "s3-bucket"
-	FlagS3ForcePathStyle          = "s3-force-path-style"
-	FlagForceRandomFilename       = "force-random-filename"
-	FlagAuthCookieExpiry          = "auth-cookie-expiry"
-	FlagCustomPagesPath           = "custom-pages-path"
-	FlagCleanupEvery              = "cleanup-every"
+	FlagConfig                   = "config"
+	FlagBind                     = "bind"
+	FlagFilesPath                = "files-path"
+	FlagMetaPath                 = "meta-path"
+	FlagNoLogs                   = "no-logs"
+	FlagAuthBasic                = "auth-basic"
+	FlagAllowHotlink             = "allow-hotlink"
+	FlagSiteName                 = "site-name"
+	FlagSiteURL                  = "site-url"
+	FlagSelifPath                = "selif-path"
+	FlagGracefulShutdown         = "graceful-shutdown"
+	FlagMaxSize                  = "max-size"
+	FlagMaxExpiry                = "max-expiry"
+	FlagUploadMaxMemory          = "upload-max-memory"
+	FlagTLSCert                  = "tls-cert"
+	FlagTLSKey                   = "tls-key"
+	FlagRemoteUploadEnabled      = "remote-upload-enabled"
+	FlagRemoteUploadAllowPrivate = "remote-upload-allow-private"
+	FlagRemoteUploadAuthFile     = "remote-upload-auth-file"
+	FlagAuthFile                 = "auth-file"
+	FlagNoDirectAgents           = "no-direct-agents"
+	FlagS3Endpoint               = "s3-endpoint"
+	FlagS3Region                 = "s3-region"
+	FlagS3Bucket                 = "s3-bucket"
+	FlagS3ForcePathStyle         = "s3-force-path-style"
+	FlagForceRandomFilename      = "force-random-filename"
+	FlagAuthCookieExpiry         = "auth-cookie-expiry"
+	FlagCustomPagesPath          = "custom-pages-path"
+	FlagCleanupEvery             = "cleanup-every"
+
+	// Deprecated flags.
+	flagRemoteUploads  = "remote-uploads"
+	flagAuthRemoteFile = "auth-remote-file"
 )
 
 func (c *Config) RegisterBasicFlags(cmd *cobra.Command) {
@@ -85,14 +90,16 @@ func (c *Config) RegisterServeFlags(cmd *cobra.Command) {
 	)
 	fs.StringVar(&c.TLS.Cert, FlagTLSCert, c.TLS.Cert, "Path to ssl certificate (for https)")
 	fs.StringVar(&c.TLS.Key, FlagTLSKey, c.TLS.Key, "Path to ssl key (for https)")
-	fs.BoolVar(&c.RemoteUploads, FlagRemoteUploads, c.RemoteUploads, "Enable remote uploads (/upload?url=https://...)")
-	fs.BoolVar(&c.RemoteUploadsAllowPrivate, FlagRemoteUploadsAllowPrivate, c.RemoteUploadsAllowPrivate,
+	fs.BoolVar(&c.RemoteUpload.Enabled, FlagRemoteUploadEnabled, c.RemoteUpload.Enabled,
+		"Enable remote uploads (/upload?url=https://...)",
+	)
+	fs.BoolVar(&c.RemoteUpload.AllowPrivate, FlagRemoteUploadAllowPrivate, c.RemoteUpload.AllowPrivate,
 		"Allow remote uploads to fetch from private and internal addresses",
 	)
 	fs.StringVar(&c.Auth.File, FlagAuthFile, c.Auth.File,
 		"Path to a file containing newline-separated scrypted auth keys",
 	)
-	fs.StringVar(&c.Auth.RemoteFile, FlagAuthRemoteFile, c.Auth.RemoteFile,
+	fs.StringVar(&c.RemoteUpload.AuthFile, FlagRemoteUploadAuthFile, c.RemoteUpload.AuthFile,
 		"Path to a file containing newline-separated scrypted auth keys for remote uploads (defaults to the auth file)",
 	)
 	fs.BoolVar(&c.NoDirectAgents, FlagNoDirectAgents, c.NoDirectAgents,
@@ -110,4 +117,9 @@ func (c *Config) RegisterServeFlags(cmd *cobra.Command) {
 	fs.DurationVar(&c.CleanupEvery.Duration, FlagCleanupEvery, c.CleanupEvery.Duration,
 		"How often to clean up expired files. A value of 0 means files will be cleaned up as they are accessed.",
 	)
+
+	fs.BoolVar(&c.RemoteUpload.Enabled, flagRemoteUploads, c.RemoteUpload.Enabled, "")
+	must.Must(fs.MarkDeprecated(flagRemoteUploads, "use --"+FlagRemoteUploadEnabled+" instead"))
+	fs.StringVar(&c.RemoteUpload.AuthFile, flagAuthRemoteFile, c.RemoteUpload.AuthFile, "")
+	must.Must(fs.MarkDeprecated(flagAuthRemoteFile, "use --"+FlagRemoteUploadAuthFile+" instead"))
 }

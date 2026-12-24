@@ -110,7 +110,7 @@ func FileServeHandler(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case metadata.BurnAfterRead:
 		w.Header().Set("Cache-Control", "no-store")
-	case metadata.AccessKey != "" || config.Default.Auth.File != "" || config.Default.Auth.RemoteFile != "":
+	case metadata.AccessKey != "" || config.Default.RemoteAuthFile() != "":
 		w.Header().Set("ETag", metadata.Etag())
 		w.Header().Set("Cache-Control", "private, no-cache")
 	default:

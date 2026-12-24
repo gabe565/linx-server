@@ -1,8 +1,12 @@
 package config
 
 import (
+	"cmp"
 	"errors"
+	"log/slog"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	"gabe565.com/utils/must"
@@ -48,14 +52,14 @@ func (c *Config) Load(cmd *cobra.Command) error {
 	}
 
 	if len(cfgContents) != 0 {
-		if err := k.Load(rawbytes.Provider(cfgContents), TOMLParser{}); err != nil {
+		if err := loadLayer(k, rawbytes.Provider(cfgContents), TOMLParser{}); err != nil {
 			return err
 		}
 	}
 
 	// Load envs
 	const envPrefix = "LINX_"
-	if err := k.Load(env.Provider(".", env.Opt{
+	if err := loadLayer(k, env.Provider(".", env.Opt{
 		Prefix: envPrefix,
 		TransformFunc: func(k, v string) (string, any) {
 			k = strings.TrimPrefix(k, envPrefix)
@@ -70,7 +74,9 @@ func (c *Config) Load(cmd *cobra.Command) error {
 	// Reapply changed flags, since the file and envs may have overridden them
 	var flagErr error
 	cmd.Flags().Visit(func(f *pflag.Flag) {
-		if key := nestedKey(f.Name); parsed.Exists(key) {
+		key := nestedKey(f.Name)
+		key = cmp.Or(deprecatedKeys()[key], key)
+		if parsed.Exists(key) {
 			k.Delete(key)
 			flagErr = errors.Join(flagErr, k.Set(key, parsed.Get(key)))
 		}
@@ -85,9 +91,42 @@ func (c *Config) Load(cmd *cobra.Command) error {
 	return c.Validate()
 }
 
+// deprecatedKeys maps old config keys to their replacements.
+func deprecatedKeys() map[string]string {
+	return map[string]string{
+		"remote-uploads":   "remote-upload.enabled",
+		"auth.remote-file": "remote-upload.auth-file",
+	}
+}
+
+// loadLayer merges a config source into k, and moves deprecated keys to their replacements.
+// Each source is handled separately, so an old env still overrides a new key in the file.
+func loadLayer(k *koanf.Koanf, provider koanf.Provider, parser koanf.Parser) error {
+	layer := koanf.New(k.Delim())
+	if err := layer.Load(provider, parser); err != nil {
+		return err
+	}
+
+	for _, oldKey := range slices.Sorted(maps.Keys(deprecatedKeys())) {
+		if !layer.Exists(oldKey) {
+			continue
+		}
+		newKey := deprecatedKeys()[oldKey]
+		slog.Warn("Config option is deprecated", "option", oldKey, "replacement", newKey)
+		// An empty value doesn't count, since ignoring an old auth file would change who can upload
+		if v := layer.Get(newKey); v == nil || v == "" {
+			if err := layer.Set(newKey, layer.Get(oldKey)); err != nil {
+				return err
+			}
+		}
+		layer.Delete(oldKey)
+	}
+	return k.Merge(layer)
+}
+
 // nestedKey converts a flag or env name to its config key.
 func nestedKey(name string) string {
-	for _, section := range []string{"tls", "auth", "s3", "limit", "header"} {
+	for _, section := range []string{"tls", "auth", "remote-upload", "s3", "limit", "header"} {
 		if key, ok := strings.CutPrefix(name, section+"-"); ok {
 			return section + "." + key
 		}
