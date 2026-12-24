@@ -79,9 +79,12 @@ func Setup() (*chi.Mux, error) {
 		r.Use(middleware.StripPrefix(strings.TrimSuffix(config.Default.SiteURL.Path, "/")))
 	}
 
-	if len(config.Default.TrustedProxies) != 0 {
+	switch {
+	case config.Default.ClientIPHeader != "":
+		r.Use(middleware.ClientIPFromHeader(config.Default.ClientIPHeader, config.Default.TrustedProxies...))
+	case len(config.Default.TrustedProxies) != 0:
 		r.Use(middleware.ClientIPFromXFF(config.Default.TrustedProxies...))
-	} else {
+	default:
 		r.Use(middleware.ClientIPFromRemoteAddr)
 	}
 

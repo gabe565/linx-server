@@ -20,6 +20,7 @@ type Config struct {
 	ViteURL          string   `toml:"vite-url,omitempty"`
 	SelifPath        string   `toml:"selif-path"         comment:"Path relative to site base url where files are accessed directly"`
 	TrustedProxies   []string `toml:"trusted-proxies"    comment:"CIDR ranges of reverse proxies whose X-Forwarded-For headers are trusted"`
+	ClientIPHeader   string   `toml:"client-ip-header"   comment:"Header that the trusted proxies set to the client IP, used instead of X-Forwarded-For (e.g. X-Real-IP).\nThe proxy must replace any value sent by the client."`
 	GracefulShutdown Duration `toml:"graceful-shutdown"  comment:"Maximum time to wait for requests to finish during shutdown"`
 
 	MaxSize               Bytes    `toml:"max-size"                 comment:"Maximum upload file size"`

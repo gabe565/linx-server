@@ -9,6 +9,9 @@ site-url = ''
 selif-path = 'selif'
 # CIDR ranges of reverse proxies whose X-Forwarded-For headers are trusted
 trusted-proxies = []
+# Header that the trusted proxies set to the client IP, used instead of X-Forwarded-For (e.g. X-Real-IP).
+# The proxy must replace any value sent by the client.
+client-ip-header = ''
 # Maximum time to wait for requests to finish during shutdown
 graceful-shutdown = '30s'
 # Maximum upload file size

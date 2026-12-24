@@ -139,5 +139,8 @@ func (c *Config) Validate() error {
 	if c.S3.PresignedURLs && c.AppKey == "" {
 		return errors.New("app-key must be set when s3.presigned-urls is enabled")
 	}
+	if c.ClientIPHeader != "" && len(c.TrustedProxies) == 0 {
+		return errors.New("trusted-proxies must be set when client-ip-header is set")
+	}
 	return nil
 }

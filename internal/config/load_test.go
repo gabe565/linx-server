@@ -126,3 +126,11 @@ func TestLoad_DeprecatedRemoteUpload(t *testing.T) {
 		assert.Equal(t, "old-file", load(t, oldFile+"[remote-upload]\nauth-file = ''\n").RemoteUpload.AuthFile)
 	})
 }
+
+func TestValidate_ClientIPHeader(t *testing.T) {
+	c := New()
+	c.ClientIPHeader = "X-Real-IP"
+	require.Error(t, c.Validate(), "any client could fake its IP")
+	c.TrustedProxies = []string{"10.0.0.0/8"}
+	require.NoError(t, c.Validate())
+}
