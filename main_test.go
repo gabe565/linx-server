@@ -366,6 +366,99 @@ func TestAccessProtectedFileWithAccessKeyHeader(t *testing.T) {
 	assertResponse(t, w, http.StatusOK, "application/json")
 }
 
+func TestTorrentRequiresAccessKey(t *testing.T) {
+	r, w := setup(t, nil)
+
+	mw, b := newPostForm(t, "secret.txt", "Sensitive content", 0, "supersecret", false)
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "/upload", &b)
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Referer", config.Default.SiteURL.String())
+
+	r.ServeHTTP(w, req)
+	assertResponse(t, w, http.StatusOK, "application/json")
+
+	var myjson RespOkJSON
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &myjson))
+	torrentPath := path.Join("/torrent", myjson.Filename)
+
+	cookie := func(value string) *http.Cookie {
+		return &http.Cookie{Name: "Linx-Access-Key", Value: value}
+	}
+
+	tests := []struct {
+		name       string
+		prepare    func(req *http.Request)
+		wantStatus int
+	}{
+		{"missing", func(*http.Request) {}, http.StatusUnauthorized},
+		{
+			"wrong header",
+			func(req *http.Request) { req.Header.Set("Linx-Access-Key", "wrong") },
+			http.StatusUnauthorized,
+		},
+		{"wrong cookie", func(req *http.Request) { req.AddCookie(cookie("wrong")) }, http.StatusUnauthorized},
+		{"header", func(req *http.Request) { req.Header.Set("Linx-Access-Key", "supersecret") }, http.StatusOK},
+		{"cookie", func(req *http.Request) { req.AddCookie(cookie("supersecret")) }, http.StatusOK},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, torrentPath, nil)
+			require.NoError(t, err)
+			req.Header.Set("Accept", "application/json")
+			tt.prepare(req)
+
+			r.ServeHTTP(w, req)
+			assert.Equal(t, tt.wantStatus, w.Code)
+			if tt.wantStatus != http.StatusOK {
+				assert.Empty(t, w.Header().Get("Content-Disposition"))
+				assert.NotContains(t, w.Body.String(), "secret.txt")
+			}
+		})
+	}
+
+	t.Run("unlocking sets torrent cookie", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "/"+myjson.Filename, nil)
+		require.NoError(t, err)
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("Linx-Access-Key", "supersecret")
+
+		r.ServeHTTP(w, req)
+		assertResponse(t, w, http.StatusOK, "application/json")
+
+		cookies := w.Result().Cookies()
+		paths := make([]string, 0, len(cookies))
+		for _, c := range cookies {
+			paths = append(paths, c.Path)
+		}
+		assert.Contains(t, paths, torrentPath)
+	})
+
+	t.Run("no torrent cookie when disabled", func(t *testing.T) {
+		config.Default.NoTorrent = true
+		t.Cleanup(func() { config.Default.NoTorrent = false })
+
+		w := httptest.NewRecorder()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "/"+myjson.Filename, nil)
+		require.NoError(t, err)
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("Linx-Access-Key", "supersecret")
+
+		r.ServeHTTP(w, req)
+		assertResponse(t, w, http.StatusOK, "application/json")
+
+		cookies := w.Result().Cookies()
+		assert.NotEmpty(t, cookies)
+		for _, c := range cookies {
+			assert.NotEqual(t, torrentPath, c.Path)
+		}
+	})
+}
+
 func TestPostJSONUploadMaxExpiry(t *testing.T) {
 	r, _ := setup(t, func() {
 		config.Default.MaxExpiry.Duration = 5 * time.Minute

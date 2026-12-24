@@ -116,6 +116,11 @@ func SetAccessKeyCookies(w http.ResponseWriter, r *http.Request, fileName, value
 
 	cookie.Path = path.Join(u.Path, config.Default.SelifPath, fileName)
 	http.SetCookie(w, &cookie)
+
+	if !config.Default.NoTorrent {
+		cookie.Path = path.Join(u.Path, "torrent", fileName)
+		http.SetCookie(w, &cookie)
+	}
 }
 
 func IsDirectUA(r *http.Request) bool {

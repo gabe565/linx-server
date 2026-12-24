@@ -119,6 +119,15 @@ func FileTorrentHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if src, err := handlers.CheckAccessKey(r, &metadata); err != nil {
+		// remove invalid cookie
+		if src == handlers.AccessKeySourceCookie {
+			handlers.SetAccessKeyCookies(w, r, fileName, "", time.Time{})
+		}
+		handlers.Error(w, r, http.StatusUnauthorized)
+		return
+	}
+
 	if metadata.OriginalName != "" {
 		fileName = metadata.OriginalName
 	}
