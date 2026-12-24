@@ -73,8 +73,6 @@ app-previous-keys = []
   # Faster, but exposes hashed access/delete keys in S3 response headers
   # (safe with random keys; weak user-set keys are offline-brute-forceable).
   presigned-urls = false
-  # Maximum expiration time for presigned URLs
-  presigned-expiry = '6h0m0s'
 
 # Configure rate limits
 [limit]

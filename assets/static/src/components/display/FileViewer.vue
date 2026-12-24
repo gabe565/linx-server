@@ -9,14 +9,14 @@
     </div>
 
     <div v-else-if="state.mode === Modes.AUDIO">
-      <audio controls preload="metadata" class="w-full rounded-md">
+      <audio controls preload="metadata" class="w-full rounded-md" @error="onMediaError">
         <source :src="state.meta.direct_url" :type="state.meta.mimetype" />
         Your browser doesn’t support playing {{ state.meta.mimetype }}.
       </audio>
     </div>
 
     <div v-else-if="state.mode === Modes.VIDEO">
-      <video controls preload="metadata" class="w-full rounded-md">
+      <video controls preload="metadata" class="w-full rounded-md" @error="onMediaError">
         <source :src="state.meta.direct_url" :type="state.meta.mimetype" />
         Your browser doesn’t support playing {{ state.meta.mimetype }}.
       </video>
@@ -68,7 +68,7 @@
 </template>
 
 <script setup lang="ts">
-import { defineAsyncComponent } from "vue";
+import { type PropType, defineAsyncComponent } from "vue";
 import HighlightJS from "@/components/HighlightJS.ts";
 import Modes from "@/components/display/fileModes.js";
 import { CardContent } from "@/components/ui/card/index.js";
@@ -77,8 +77,29 @@ const MarkdownViewer = defineAsyncComponent(() => import("@/components/MarkdownV
 
 const CSVViewer = defineAsyncComponent(() => import("@/components/CSVViewer.vue"));
 
-defineProps({
+const props = defineProps({
   state: { type: Object, required: true },
   wrap: { type: Boolean, default: false },
+  refreshUrl: { type: Function as PropType<() => Promise<string>>, required: true },
 });
+
+const MinRefreshInterval = 5000;
+let lastRefresh = Date.now();
+
+// Signed URLs expire, so seeking later needs a new one.
+const onMediaError = async (e: Event) => {
+  const el = e.target as HTMLMediaElement;
+  const isSigned = new URL(props.state.meta.direct_url, location.href).origin !== location.origin;
+  if (!isSigned || Date.now() - lastRefresh < MinRefreshInterval) return;
+  lastRefresh = Date.now();
+
+  const { currentTime, paused } = el;
+  try {
+    el.src = await props.refreshUrl();
+    el.currentTime = currentTime;
+    if (!paused) await el.play();
+  } catch (err) {
+    console.error(err);
+  }
+};
 </script>

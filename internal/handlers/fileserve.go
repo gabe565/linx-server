@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -88,6 +89,17 @@ func FileServeHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	dlName := cmp.Or(metadata.OriginalName, fileName)
+	if r.URL.Query().Has("download") && !IsDirectUA(r) {
+		disposition := util.EncodeContentDisposition("attachment", dlName)
+		if u, ok := presignedURL(r.Context(), fileName, metadata, disposition); ok {
+			w.Header().Set("Cache-Control", "no-store")
+			//nolint:gosec // The URL is signed by the storage backend.
+			http.Redirect(w, r, u.String(), http.StatusFound)
+			return
+		}
+	}
+
 	w.Header().Set("Content-Security-Policy", FileCSP)
 	w.Header().Set("Referrer-Policy", config.Default.Header.FileReferrerPolicy)
 
@@ -121,10 +133,6 @@ func FileServeHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.URL.Query().Has("download") || IsDirectUA(r) {
-		dlName := fileName
-		if metadata.OriginalName != "" {
-			dlName = metadata.OriginalName
-		}
 		w.Header().Set("Content-Disposition", util.EncodeContentDisposition("attachment", dlName))
 	}
 

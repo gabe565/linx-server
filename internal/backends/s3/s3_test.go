@@ -22,7 +22,7 @@ func newTestBackend(t *testing.T, endpoint string) Backend {
 	t.Helper()
 	t.Setenv("AWS_ACCESS_KEY_ID", "test")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
-	b, err := New(t.Context(), "bucket", "us-east-1", endpoint, true, time.Hour, 4*bytefmt.GiB)
+	b, err := New(t.Context(), "bucket", "us-east-1", endpoint, true, 4*bytefmt.GiB)
 	require.NoError(t, err)
 	return b
 }
@@ -121,4 +121,16 @@ func TestPartSizeFor(t *testing.T) {
 		assert.Greater(t, got, uint64(minPartSize))
 		assert.GreaterOrEqual(t, got*maxParts, uint64(maxSize))
 	}
+}
+
+func TestPresignedURLExpiry(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("ETag", `"etag"`)
+		w.Header().Set("Last-Modified", time.Now().UTC().Format(http.TimeFormat))
+	}))
+	t.Cleanup(srv.Close)
+
+	u, err := newTestBackend(t, srv.URL).GetPresignedURL(t.Context(), "file.txt", "")
+	require.NoError(t, err)
+	assert.Equal(t, "300", u.Query().Get("X-Amz-Expires"))
 }

@@ -73,7 +73,7 @@
 
     <Card v-else-if="state.meta">
       <FileHeader v-model:wrap="wrap" :state="state" />
-      <FileViewer :state="state" :wrap="wrap" />
+      <FileViewer :state="state" :wrap="wrap" :refresh-url="refreshURL" />
     </Card>
   </div>
 </template>
@@ -151,6 +151,18 @@ const isRevealing = ref(false);
 const revealError = ref<unknown>();
 let revokeURLs: (() => void) | undefined;
 
+const fetchMeta = () =>
+  axios.get<DisplayMeta>(ApiPath(`/${props.filename}`), {
+    headers: {
+      Accept: "application/json",
+      "Linx-Access-Key": encAccessKey.value,
+    },
+    validateStatus: (s) => s === 200,
+    withCredentials: true,
+  });
+
+const refreshURL = async () => (await fetchMeta()).data.direct_url;
+
 const {
   state,
   isLoading,
@@ -161,14 +173,7 @@ const {
     downloadAttempts.value += 1;
     let res;
     try {
-      res = await axios.get(ApiPath(`/${props.filename}`), {
-        headers: {
-          Accept: "application/json",
-          "Linx-Access-Key": encAccessKey.value,
-        },
-        validateStatus: (s) => s === 200,
-        withCredentials: true,
-      });
+      res = await fetchMeta();
     } catch (err) {
       console.error(err);
       if (downloadAttempts.value > 1) {
@@ -222,7 +227,7 @@ const {
             validateStatus: (s) => s === 200,
             withCredentials: sameOrigin,
           }),
-          loadLanguage(meta.language),
+          loadLanguage(meta.language ?? ""),
         ]);
         content = res[0].data;
       } catch (err) {

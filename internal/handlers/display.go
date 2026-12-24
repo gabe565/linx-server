@@ -2,12 +2,15 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"gabe565.com/linx-server/internal/backends"
 	"gabe565.com/linx-server/internal/config"
@@ -39,29 +42,9 @@ func FileDisplay(w http.ResponseWriter, r *http.Request, fileName string, metada
 		q.Set("download", "")
 		downloadURL.RawQuery = q.Encode()
 
-		if config.Default.S3.PresignedURLs && !metadata.BurnAfterRead {
-			if pb, ok := config.StorageBackend.(backends.PresignedBackend); ok {
-				if u, err := pb.GetPresignedURL(r.Context(), fileName, ""); err == nil {
-					directURL = u
-				} else if !errors.Is(err, backends.ErrPresignedUnsupported) {
-					slog.Error("Failed to sign direct URL", "path", fileName, "error", err)
-				}
-
-				dlName := metadata.OriginalName
-				if dlName == "" {
-					dlName = fileName
-				}
-				disposition := util.EncodeContentDisposition("attachment", dlName)
-
-				if u, err := pb.GetPresignedURL(r.Context(), fileName, disposition); err == nil {
-					downloadURL = *u
-				} else if !errors.Is(
-					err,
-					backends.ErrPresignedUnsupported,
-				) {
-					slog.Error("Failed to sign download URL", "path", fileName, "error", err)
-				}
-			}
+		signedURL, signed := presignedURL(r.Context(), fileName, metadata, "")
+		if signed {
+			directURL = signedURL
 		}
 
 		res := DisplayJSON{
@@ -96,10 +79,18 @@ func FileDisplay(w http.ResponseWriter, r *http.Request, fileName string, metada
 		}
 		w.Header().Set("Vary", "Accept, Linx-Delete-Key")
 		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("ETag", metadata.Etag())
+
+		modTime := metadata.ModTime
+		if signed {
+			// A cached response would contain an expired URL
+			w.Header().Set("Cache-Control", "no-store")
+			modTime = time.Time{}
+		} else {
+			w.Header().Set("ETag", metadata.Etag())
+		}
 
 		b, _ := json.Marshal(res)
-		http.ServeContent(w, r, fileName, metadata.ModTime, bytes.NewReader(b))
+		http.ServeContent(w, r, fileName, modTime, bytes.NewReader(b))
 		return
 	}
 
@@ -120,4 +111,25 @@ func FileDisplay(w http.ResponseWriter, r *http.Request, fileName string, metada
 		template.WithTitle(prettyName),
 		template.WithDescription(description),
 	)(w, r)
+}
+
+// presignedURL returns a URL that fetches the file directly from storage, if supported.
+func presignedURL(
+	ctx context.Context, fileName string, metadata backends.Metadata, disposition string,
+) (*url.URL, bool) {
+	if !config.Default.S3.PresignedURLs || metadata.BurnAfterRead {
+		return nil, false
+	}
+	backend, ok := config.StorageBackend.(backends.PresignedBackend)
+	if !ok {
+		return nil, false
+	}
+	u, err := backend.GetPresignedURL(ctx, fileName, disposition)
+	if err != nil {
+		if !errors.Is(err, backends.ErrPresignedUnsupported) {
+			slog.Error("Failed to sign URL", "path", fileName, "error", err)
+		}
+		return nil, false
+	}
+	return u, true
 }

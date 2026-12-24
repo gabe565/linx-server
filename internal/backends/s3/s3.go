@@ -28,13 +28,15 @@ var (
 const (
 	minPartSize = 16 * bytefmt.MiB
 	maxParts    = 10000
+
+	// Presigned URLs can't be revoked if a file is later protected, so keep this short.
+	presignedExpiry = 5 * time.Minute
 )
 
 type Backend struct {
-	bucket          string
-	client          *minio.Client
-	presignedExpiry time.Duration
-	partSize        uint64
+	bucket   string
+	client   *minio.Client
+	partSize uint64
 }
 
 // isClaim reports whether key names a claim. Claims share the bucket with
@@ -149,7 +151,7 @@ func (b Backend) GetPresignedURL(ctx context.Context, key, contentDisposition st
 		reqParams = url.Values{"response-content-disposition": []string{contentDisposition}}
 	}
 
-	expires := b.presignedExpiry
+	expires := presignedExpiry
 	if !meta.Expiry.IsZero() {
 		expires = min(expires, time.Until(meta.Expiry))
 	}
@@ -288,7 +290,6 @@ func New(
 	_ context.Context,
 	bucket, region, endpoint string,
 	forcePathStyle bool,
-	presignedExpiry time.Duration,
 	maxSize int64,
 ) (Backend, error) {
 	u, err := url.Parse(endpoint)
@@ -313,10 +314,9 @@ func New(
 		return Backend{}, err
 	}
 	return Backend{
-		bucket:          bucket,
-		client:          client,
-		presignedExpiry: presignedExpiry,
-		partSize:        partSizeFor(maxSize),
+		bucket:   bucket,
+		client:   client,
+		partSize: partSizeFor(maxSize),
 	}, nil
 }
 

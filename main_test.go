@@ -23,6 +23,7 @@ import (
 	"gabe565.com/linx-server/internal/auth/keyhash"
 	"gabe565.com/linx-server/internal/backends"
 	"gabe565.com/linx-server/internal/config"
+	"gabe565.com/linx-server/internal/handlers"
 	"gabe565.com/linx-server/internal/server"
 	"gabe565.com/linx-server/internal/template"
 	"gabe565.com/linx-server/internal/torrent"
@@ -1362,6 +1363,62 @@ func TestDeleteWithoutStoredKey(t *testing.T) {
 	exists, err := config.StorageBackend.Exists(t.Context(), "file.txt")
 	require.NoError(t, err)
 	assert.True(t, exists)
+}
+
+type presignedBackend struct {
+	backends.StorageBackend
+}
+
+func (presignedBackend) PresignedOrigin(context.Context) (string, error) {
+	return "https://bucket.example.com", nil
+}
+
+//nolint:unparam
+func (presignedBackend) GetPresignedURL(_ context.Context, key, disposition string) (*url.URL, error) {
+	q := url.Values{"disposition": {disposition}}
+	return &url.URL{Scheme: "https", Host: "bucket.example.com", Path: "/" + key, RawQuery: q.Encode()}, nil
+}
+
+func TestPresignedURLs(t *testing.T) {
+	r, _ := setup(t, func() {
+		config.Default.S3.PresignedURLs = true
+	})
+	config.StorageBackend = presignedBackend{config.StorageBackend}
+	do := func(method, target string, header http.Header) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(t.Context(), method, target, strings.NewReader("content"))
+		req.Header = header
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+	protected := http.Header{"Linx-Access-Key": {"secret"}}
+	require.Equal(t, http.StatusOK, do(http.MethodPut, "/upload/file.txt", protected).Code)
+
+	w := do(http.MethodGet, "/file.txt", http.Header{"Accept": {"application/json"}, "Linx-Access-Key": {"secret"}})
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+	assert.Empty(t, w.Header().Get("ETag"))
+	assert.Empty(t, w.Header().Get("Last-Modified"))
+	var res handlers.DisplayJSON
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &res))
+	assert.Contains(t, res.DirectURL, "https://bucket.example.com/file.txt")
+
+	u, err := url.Parse(res.DownloadURL)
+	require.NoError(t, err)
+	assert.Equal(t, "/selif/file.txt", u.Path)
+
+	w = do(http.MethodGet, u.RequestURI(), http.Header{})
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
+
+	w = do(http.MethodGet, u.RequestURI(), protected)
+	assert.Equal(t, http.StatusFound, w.Code)
+	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+	assert.Contains(t, w.Header().Get("Location"), "https://bucket.example.com/file.txt?disposition=attachment")
+
+	// CLI clients may not follow redirects
+	w = do(http.MethodGet, u.RequestURI(), http.Header{"Linx-Access-Key": {"secret"}, "User-Agent": {"curl/8.0"}})
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "content", w.Body.String())
 }
 
 func TestTorrentHashing(t *testing.T) {
