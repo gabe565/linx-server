@@ -15,6 +15,7 @@ import (
 	"gabe565.com/linx-server/internal/backends"
 	"gabe565.com/linx-server/internal/helpers"
 	"gabe565.com/linx-server/internal/util"
+	"gabe565.com/utils/bytefmt"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 )
@@ -24,10 +25,16 @@ var (
 	_ backends.PresignedBackend = Backend{}
 )
 
+const (
+	minPartSize = 16 * bytefmt.MiB
+	maxParts    = 10000
+)
+
 type Backend struct {
 	bucket          string
 	client          *minio.Client
 	presignedExpiry time.Duration
+	partSize        uint64
 }
 
 func (b Backend) Claim(ctx context.Context, key string) (bool, error) {
@@ -185,11 +192,17 @@ func (b Backend) Put(
 		BurnAfterRead: opts.BurnAfterRead,
 	}
 
-	info, err := b.client.PutObject(ctx, b.bucket, key, r, size, minio.PutObjectOptions{
+	putOpts := minio.PutObjectOptions{
 		ContentType:        m.Mimetype,
 		ContentDisposition: util.EncodeContentDisposition("attachment", m.OriginalName),
 		UserMetadata:       mapMetadata(m),
-	})
+	}
+	if size < 0 {
+		// The default part size for unknown sizes buffers over 500 MiB
+		putOpts.PartSize = b.partSize
+	}
+
+	info, err := b.client.PutObject(ctx, b.bucket, key, r, size, putOpts)
 	if err != nil {
 		if _, ok := errors.AsType[*url.Error](err); ok && strings.Contains(err.Error(), "ContentLength=") &&
 			strings.Contains(err.Error(), "with Body length") {
@@ -258,6 +271,7 @@ func New(
 	bucket, region, endpoint string,
 	forcePathStyle bool,
 	presignedExpiry time.Duration,
+	maxSize int64,
 ) (Backend, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil {
@@ -280,5 +294,15 @@ func New(
 	if err != nil {
 		return Backend{}, err
 	}
-	return Backend{bucket: bucket, client: client, presignedExpiry: presignedExpiry}, nil
+	return Backend{
+		bucket:          bucket,
+		client:          client,
+		presignedExpiry: presignedExpiry,
+		partSize:        partSizeFor(maxSize),
+	}, nil
+}
+
+// partSizeFor returns the smallest part size that fits maxSize in one upload.
+func partSizeFor(maxSize int64) uint64 {
+	return uint64(max(minPartSize, (maxSize+maxParts-1)/maxParts))
 }
