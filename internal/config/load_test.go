@@ -134,3 +134,22 @@ func TestValidate_ClientIPHeader(t *testing.T) {
 	c.TrustedProxies = []string{"10.0.0.0/8"}
 	require.NoError(t, c.Validate())
 }
+
+func TestLoad_EnvLists(t *testing.T) {
+	const file = "trusted-proxies = ['192.0.2.0/24']\n"
+	want := []string{"10.0.0.0/8", "192.168.0.0/16"}
+
+	t.Setenv("LINX_TRUSTED_PROXIES", "10.0.0.0/8, 192.168.0.0/16")
+	t.Setenv("LINX_ALLOW_REFERRERS", "https://a.example.com,https://b.example.com")
+	t.Setenv("LINX_APP_PREVIOUS_KEYS", "one,two,")
+	c := load(t, file)
+	assert.Equal(t, want, c.TrustedProxies)
+	assert.Equal(t, []string{"https://a.example.com", "https://b.example.com"}, c.AllowReferrers)
+	assert.Equal(t, []string{"one", "two"}, c.AppPreviousKeys)
+
+	t.Setenv("LINX_TRUSTED_PROXIES", "10.0.0.0/8")
+	assert.Equal(t, want[:1], load(t, file).TrustedProxies)
+
+	t.Setenv("LINX_TRUSTED_PROXIES", "")
+	assert.Empty(t, load(t, file).TrustedProxies)
+}

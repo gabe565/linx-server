@@ -65,7 +65,11 @@ func (c *Config) Load(cmd *cobra.Command) error {
 			k = strings.TrimPrefix(k, envPrefix)
 			k = strings.ToLower(k)
 			k = strings.ReplaceAll(k, "_", "-")
-			return nestedKey(k), v
+			k = nestedKey(k)
+			if _, ok := parsed.Get(k).([]string); ok {
+				return k, splitList(v)
+			}
+			return k, v
 		},
 	}), nil); err != nil {
 		return err
@@ -122,6 +126,17 @@ func loadLayer(k *koanf.Koanf, provider koanf.Provider, parser koanf.Parser) err
 		layer.Delete(oldKey)
 	}
 	return k.Merge(layer)
+}
+
+// splitList splits a comma-separated env value.
+func splitList(s string) []string {
+	list := []string{}
+	for v := range strings.SplitSeq(s, ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			list = append(list, v)
+		}
+	}
+	return list
 }
 
 // nestedKey converts a flag or env name to its config key.
