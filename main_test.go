@@ -953,6 +953,62 @@ func TestPutAndOverwritePreservesOriginalName(t *testing.T) {
 	assert.Equal(t, "original-name.txt", overwritten.OriginalName)
 }
 
+func TestOverwriteAccessKey(t *testing.T) {
+	const accessKey = "Linx-Access-Key"
+	tests := []struct {
+		name    string
+		header  http.Header
+		wantKey string
+	}{
+		{"missing keeps key", http.Header{}, "old"},
+		{"empty removes key", http.Header{accessKey: {""}}, ""},
+		{"value changes key", http.Header{accessKey: {"new"}}, "new"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, _ := setup(t, func() {
+				config.Default.Limit.UploadMaxRequests = 100
+				config.Default.Limit.FileMaxRequests = 100
+			})
+			do := func(method, target, body string, header http.Header) *httptest.ResponseRecorder {
+				req := httptest.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body))
+				req.Header = header.Clone()
+				req.Header.Set("Accept", "application/json")
+				w := httptest.NewRecorder()
+				r.ServeHTTP(w, req)
+				return w
+			}
+
+			w := do(http.MethodPut, "/upload/file.txt", "one", http.Header{
+				accessKey: {"old"}, "Linx-Delete-Key": {"delete"},
+			})
+			require.Equal(t, http.StatusOK, w.Code)
+
+			// Overwrite twice to make sure the stored keys stay valid
+			tt.header.Set("Linx-Delete-Key", "delete")
+			for range 2 {
+				w = do(http.MethodPut, "/upload/file.txt", "two", tt.header)
+				require.Equal(t, http.StatusOK, w.Code)
+				var res RespOkJSON
+				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &res))
+				require.Equal(t, "file.txt", res.Filename)
+			}
+
+			for _, key := range []string{"", "old", "new"} {
+				want := http.StatusUnauthorized
+				if tt.wantKey == "" || key == tt.wantKey {
+					want = http.StatusOK
+				}
+				w = do(http.MethodGet, "/selif/file.txt", "", http.Header{accessKey: {key}})
+				assert.Equal(t, want, w.Code, "key %q", key)
+			}
+
+			w = do(http.MethodDelete, "/file.txt", "", http.Header{"Linx-Delete-Key": {"delete"}})
+			assert.Equal(t, http.StatusOK, w.Code)
+		})
+	}
+}
+
 func TestPutAndOverwriteForceRandom(t *testing.T) {
 	r, w := setup(t, func() {
 		config.Default.ForceRandomFilename = true

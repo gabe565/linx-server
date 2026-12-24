@@ -50,6 +50,7 @@ type Request struct {
 	deleteKey      string        // Empty string if not defined
 	randomBarename bool
 	accessKey      string // Empty string if not defined
+	accessKeySet   bool   // When false, overwriting a file keeps its access key
 	burnAfterRead  bool   // Delete the file after it is first downloaded
 }
 
@@ -147,6 +148,7 @@ func POSTHandler(w http.ResponseWriter, r *http.Request) {
 			upReq.expiry = ParseExpiry(string(b))
 		case handlers.AccessKeyParam:
 			upReq.accessKey = string(b)
+			upReq.accessKeySet = true
 		case "randomize":
 			upReq.randomBarename = util.ParseBool(string(b), false)
 		case BurnAfterReadParam:
@@ -295,6 +297,7 @@ func Remote(w http.ResponseWriter, r *http.Request) {
 	upReq.size = resp.ContentLength
 	upReq.deleteKey = r.FormValue("deletekey")
 	upReq.accessKey = r.FormValue(handlers.AccessKeyParam)
+	upReq.accessKeySet = r.Form.Has(handlers.AccessKeyParam)
 	upReq.randomBarename = util.ParseBool(r.FormValue("randomize"), false)
 	upReq.expiry = ParseExpiry(r.FormValue("expiry"))
 	upReq.burnAfterRead = util.ParseBool(r.FormValue(BurnAfterReadParam), false)
@@ -333,6 +336,7 @@ func HeaderProcess(r *http.Request, upReq *Request) {
 
 	upReq.deleteKey = util.TryPathUnescape(r.Header.Get("Linx-Delete-Key"))
 	upReq.accessKey = util.TryPathUnescape(r.Header.Get(handlers.AccessKeyHeader))
+	upReq.accessKeySet = len(r.Header.Values(handlers.AccessKeyHeader)) != 0
 
 	// Get seconds until expiry. Non-integer responses never expire.
 	expStr := r.Header.Get("Linx-Expiry")
@@ -454,30 +458,18 @@ func Process(ctx context.Context, upReq Request) (Upload, error) {
 		fileExpiry = time.Now().Add(upReq.expiry)
 	}
 
-	salt := uniuri.NewLen(16)
-
 	if upReq.deleteKey == "" {
 		upReq.deleteKey = uniuri.NewLen(config.Default.RandomDeleteKeyLength)
 	}
-	hashedDeleteKey, err := keyhash.Hash(upReq.deleteKey, salt, config.Default.AppKeys(), true)
+	opts, err := hashKeys(upReq, existingMeta, deleteKeyMatch)
 	if err != nil {
 		return upload, err
 	}
-	storedAccessKey := upReq.accessKey
-	if storedAccessKey != "" {
-		if storedAccessKey, err = keyhash.Hash(storedAccessKey, salt, config.Default.AppKeys(), true); err != nil {
-			return upload, err
-		}
-	}
+	opts.OriginalName = upload.OriginalName
+	opts.Expiry = fileExpiry
+	opts.BurnAfterRead = upReq.burnAfterRead
 
-	upload.Metadata, err = config.StorageBackend.Put(ctx, upReq.src, upload.Filename, upReq.size, backends.PutOptions{
-		OriginalName:  upload.OriginalName,
-		Expiry:        fileExpiry,
-		DeleteKey:     hashedDeleteKey,
-		AccessKey:     storedAccessKey,
-		Salt:          salt,
-		BurnAfterRead: upReq.burnAfterRead,
-	})
+	upload.Metadata, err = config.StorageBackend.Put(ctx, upReq.src, upload.Filename, upReq.size, opts)
 	if err != nil {
 		return upload, err
 	}
@@ -485,6 +477,28 @@ func Process(ctx context.Context, upReq Request) (Upload, error) {
 	upload.Metadata.AccessKey = upReq.accessKey
 
 	return upload, err
+}
+
+// hashKeys returns options with the hashed keys to store.
+// When overwriting, the existing access key is kept unless the request sets one.
+func hashKeys(upReq Request, existing backends.Metadata, overwrite bool) (backends.PutOptions, error) {
+	keepAccessKey := overwrite && !upReq.accessKeySet && existing.AccessKey != ""
+
+	opts := backends.PutOptions{Salt: uniuri.NewLen(16)}
+	if keepAccessKey {
+		// The stored hash is only valid with its original salt.
+		opts.Salt = existing.Salt
+		opts.AccessKey = existing.AccessKey
+	}
+
+	var err error
+	if opts.DeleteKey, err = keyhash.Hash(upReq.deleteKey, opts.Salt, config.Default.AppKeys(), true); err != nil {
+		return opts, err
+	}
+	if upReq.accessKey != "" {
+		opts.AccessKey, err = keyhash.Hash(upReq.accessKey, opts.Salt, config.Default.AppKeys(), true)
+	}
+	return opts, err
 }
 
 func HandleProcessError(w http.ResponseWriter, r *http.Request, err error) {

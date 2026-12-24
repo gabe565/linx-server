@@ -96,6 +96,11 @@ import { AlphaNum, randomString } from "@/util/random.ts";
               </TableBody>
             </Table>
 
+            <p>
+              The access key stays the same unless you send <code>Linx-Access-Key</code>. Send a new
+              value to change it, or an empty value to remove it.
+            </p>
+
             <h4 class="text-lg font-medium">Examples</h4>
             <pre
               class="overflow-x-auto p-3 rounded text-sm font-mono"
