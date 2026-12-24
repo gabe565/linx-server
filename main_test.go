@@ -1279,6 +1279,72 @@ func writeAuthFile(t *testing.T, key string) string {
 	return p
 }
 
+type countingReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
+
+func TestFormBodyLimit(t *testing.T) {
+	r, _ := setup(t, func() {
+		config.Default.RemoteUploads = true
+		config.Default.Auth.RemoteFile = writeAuthFile(t, "remote-key")
+	})
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/upload/file.txt", strings.NewReader("content"))
+	req.Header.Set("Linx-Access-Key", "secret")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	tests := []struct{ method, target string }{
+		{http.MethodGet, "/file.txt"},
+		{http.MethodPost, "/file.txt"},
+		{http.MethodGet, "/selif/file.txt"},
+		{http.MethodGet, "/torrent/file.txt"},
+		{http.MethodGet, "/upload"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.method+" "+tt.target, func(t *testing.T) {
+			var b bytes.Buffer
+			mw := multipart.NewWriter(&b)
+			fw, err := mw.CreateFormFile("file", "big")
+			require.NoError(t, err)
+			_, err = fw.Write(make([]byte, 8*bytefmt.MiB))
+			require.NoError(t, err)
+			require.NoError(t, mw.Close())
+
+			body := &countingReader{r: &b}
+			req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.target, body)
+			req.Header.Set("Content-Type", mw.FormDataContentType())
+			req.Header.Set("Accept", "application/json")
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			assert.Equal(t, http.StatusUnauthorized, w.Code)
+			assert.Less(t, body.n, int64(bytefmt.MiB))
+		})
+	}
+
+	t.Run("small form still works", func(t *testing.T) {
+		var b bytes.Buffer
+		mw := multipart.NewWriter(&b)
+		require.NoError(t, mw.WriteField("access_key", "secret"))
+		require.NoError(t, mw.Close())
+
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/file.txt", &b)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		req.Header.Set("Accept", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusOK, w.Code)
+	})
+}
+
 func TestAuthRoutes(t *testing.T) {
 	const authKey = "authkey"
 	tests := []struct {

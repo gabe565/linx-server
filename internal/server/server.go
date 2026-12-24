@@ -16,10 +16,14 @@ import (
 	"gabe565.com/linx-server/internal/template"
 	"gabe565.com/linx-server/internal/torrent"
 	"gabe565.com/linx-server/internal/upload"
+	"gabe565.com/utils/bytefmt"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/httprate"
 )
+
+// maxFormSize limits requests that only send form fields, not files.
+const maxFormSize = 64 * bytefmt.KiB
 
 func Setup() (*chi.Mux, error) {
 	var err error
@@ -127,8 +131,9 @@ func Setup() (*chi.Mux, error) {
 		r.Put("/upload", upload.PUTHandler)
 		r.Put("/upload/{name}", upload.PUTHandler)
 		if config.Default.RemoteUploads {
-			r.Get("/upload", upload.Remote)
-			r.Get("/upload/{name}", upload.Remote)
+			limitForm := LimitBodySize(maxFormSize)
+			r.With(limitForm).Get("/upload", upload.Remote)
+			r.With(limitForm).Get("/upload/{name}", upload.Remote)
 
 			if authFile := config.Default.Auth.RemoteAuthFile(); authFile != "" {
 				config.RemoteAuthKeys = apikeys.ReadAuthKeys(authFile)
@@ -142,6 +147,7 @@ func Setup() (*chi.Mux, error) {
 		r.Use(
 			rateLimit(config.Default.Limit.FileMaxRequests, config.Default.Limit.FileInterval.Duration),
 			requireKey,
+			LimitBodySize(maxFormSize),
 		)
 
 		r.Get("/{name}", handlers.FileAccessHandler)
@@ -149,7 +155,10 @@ func Setup() (*chi.Mux, error) {
 	})
 
 	r.Group(func(r chi.Router) {
-		r.Use(rateLimit(config.Default.Limit.FileMaxRequests, config.Default.Limit.FileInterval.Duration))
+		r.Use(
+			rateLimit(config.Default.Limit.FileMaxRequests, config.Default.Limit.FileInterval.Duration),
+			LimitBodySize(maxFormSize),
+		)
 
 		r.Get(path.Join("/", config.Default.SelifPath, "{name}"), handlers.FileServeHandler)
 
