@@ -9,7 +9,7 @@ linx-server genkey password [flags]
 ### Options
 
 ```
-  -h, --help   help for genkey
+  -h, --help[=true|false]   help for genkey
 ```
 
 ### SEE ALSO
