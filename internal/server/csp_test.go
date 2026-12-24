@@ -47,6 +47,7 @@ func TestContentSecurityPolicy(t *testing.T) {
 		"object-src":      {csp.Self, csp.Blob},
 		"style-src":       {csp.Self, csp.UnsafeInline},
 		"frame-ancestors": {csp.None},
+		"form-action":     {csp.Self},
 	}.String()
 	testCSPHeaders := map[string]string{
 		"Content-Security-Policy": wantCSP,

@@ -33,6 +33,7 @@ var FileCSP = csp.CSP{
 	"media-src":       {csp.Self},
 	"style-src":       {csp.Self, csp.UnsafeInline},
 	"frame-ancestors": {csp.Self},
+	"form-action":     {csp.None},
 }.String()
 
 func FileServeHandler(w http.ResponseWriter, r *http.Request) {

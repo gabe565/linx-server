@@ -65,6 +65,7 @@ func GenerateCSP() csp.CSP {
 		"object-src":      {csp.Self, csp.Blob},
 		"style-src":       {csp.Self, csp.UnsafeInline},
 		"frame-ancestors": {csp.None},
+		"form-action":     {csp.Self},
 	}
 
 	if origin := s3PresignedOrigin(); origin != "" {
