@@ -5,7 +5,7 @@
 
   <Card v-else class="container max-w-3xl mx-auto">
     <CardContent>
-      <MarkdownViewer :content="state" />
+      <MarkdownViewer :content="state" trusted />
     </CardContent>
   </Card>
 </template>

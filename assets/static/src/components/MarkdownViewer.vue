@@ -4,17 +4,18 @@
 
 <script setup lang="ts">
 import { computedAsync } from "@vueuse/core";
-import DOMPurify from "dompurify";
 import { marked } from "@/util/markdown.ts";
+import { sanitizeTrusted, sanitizeUntrusted } from "@/util/sanitize.ts";
 
 const props = defineProps({
   content: { type: String, required: true },
+  trusted: { type: Boolean, default: false },
 });
 
 // Async so code blocks can lazy-load their highlight.js languages.
 const formatted = computedAsync(async () => {
   const parsed = await marked.parse(props.content);
-  const root = DOMPurify.sanitize(parsed, { RETURN_DOM: true }) as HTMLElement;
+  const root = props.trusted ? sanitizeTrusted(parsed) : sanitizeUntrusted(parsed);
   // Wrapped so a wide table scrolls instead of squeezing columns to min-content.
   for (const table of root.querySelectorAll("table")) {
     const wrap = document.createElement("div");
