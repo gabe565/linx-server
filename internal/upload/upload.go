@@ -243,28 +243,9 @@ func Remote(w http.ResponseWriter, r *http.Request) {
 	}
 	directURL := util.ParseBool(r.FormValue("direct_url"), false)
 
-	upReq := Request{
-		filename:      filepath.Base(grabURL.Path),
-		allowZeroSize: true,
-	}
+	upReq := Request{allowZeroSize: true}
 
-	//nolint:gosec // Endpoint is disabled by default and auth is recommended.
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, grabURL.String(), nil)
-	if err != nil {
-		handlers.ErrorMsg(w, r, http.StatusInternalServerError, "Failed to create request")
-		return
-	}
-	req.Header.Set("User-Agent", r.UserAgent())
-
-	client := &http.Client{
-		Transport: remoteTransport(),
-		CheckRedirect: func(req *http.Request, _ []*http.Request) error {
-			upReq.filename = filepath.Base(req.URL.Path)
-			return nil
-		},
-	}
-
-	resp, err := client.Do(req) //nolint:gosec
+	resp, err := getRemote(r.Context(), grabURL.String(), r.UserAgent(), remoteIdleTimeout)
 	if err != nil {
 		if errors.Is(err, errPrivateAddress) {
 			slog.Warn("Blocked remote upload", "error", err)
@@ -273,9 +254,10 @@ func Remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() {
-		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()
 	}()
+	// Redirects may change the filename
+	upReq.filename = filepath.Base(resp.Request.URL.Path)
 
 	if resp.StatusCode >= 400 {
 		handlers.ErrorMsg(w, r, resp.StatusCode, "Remote host returned error "+resp.Status)
@@ -540,6 +522,8 @@ func HandleProcessError(w http.ResponseWriter, r *http.Request, err error) {
 		handlers.ErrorMsg(w, r, http.StatusBadRequest, "Prohibited filename")
 	case errors.Is(err, io.ErrUnexpectedEOF):
 		handlers.ErrorMsg(w, r, http.StatusBadRequest, "Upload canceled")
+	case errors.Is(err, errRemoteIdle):
+		handlers.ErrorMsg(w, r, http.StatusGatewayTimeout, "Remote host stopped responding")
 	case errors.Is(err, backends.ErrSizeMismatch):
 		handlers.ErrorMsg(w, r, http.StatusBadRequest, "Size mismatch")
 	default:

@@ -1,13 +1,17 @@
 package upload
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"gabe565.com/linx-server/internal/backends/localfs"
 	"gabe565.com/linx-server/internal/config"
@@ -122,6 +126,112 @@ func TestRemote_RedirectToPrivate(t *testing.T) {
 		_ = res.Body.Close()
 	}
 	require.ErrorIs(t, err, errPrivateAddress)
+}
+
+func setupRemote(t *testing.T, handler http.HandlerFunc) *httptest.Server {
+	t.Helper()
+	origConfig, origBackend := config.Default, config.StorageBackend
+	t.Cleanup(func() {
+		config.Default, config.StorageBackend = origConfig, origBackend
+	})
+	config.Default = config.New()
+	config.Default.RemoteUploadsAllowPrivate = true
+	config.StorageBackend = localfs.New(t.TempDir(), t.TempDir())
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func requestRemote(t *testing.T, u string) *httptest.ResponseRecorder {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	w := httptest.NewRecorder()
+	r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/upload?url="+url.QueryEscape(u), nil)
+	r.Header.Set("Accept", "application/json")
+	Remote(w, r)
+	require.NoError(t, ctx.Err(), "request should finish on its own")
+	return w
+}
+
+func TestRemote_Redirects(t *testing.T) {
+	var requests atomic.Int64
+	srv := setupRemote(t, func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		n, _ := strconv.Atoi(r.URL.Query().Get("n"))
+		if n == 0 {
+			_, _ = io.WriteString(w, "content")
+			return
+		}
+		w.Header().Set("Location", "/final.txt?n="+strconv.Itoa(n-1))
+		w.WriteHeader(http.StatusFound)
+	})
+
+	w := requestRemote(t, srv.URL+"/start.png?n=9")
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "final.txt", "filename should come from the last redirect")
+
+	requests.Store(0)
+	w = requestRemote(t, srv.URL+"/start.png?n=1000")
+	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
+	assert.LessOrEqual(t, requests.Load(), int64(maxRemoteRedirects))
+}
+
+func TestRemote_StopsDownloading(t *testing.T) {
+	for name, status := range map[string]int{"too large": http.StatusOK, "error": http.StatusNotFound} {
+		t.Run(name, func(t *testing.T) {
+			srv := setupRemote(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(status)
+				chunk := make([]byte, 32*1024)
+				for {
+					if _, err := w.Write(chunk); err != nil {
+						return
+					}
+				}
+			})
+			config.Default.MaxSize = 1024
+			w := requestRemote(t, srv.URL+"/file.txt")
+			assert.GreaterOrEqual(t, w.Code, 400)
+		})
+	}
+}
+
+func TestGetRemote_Idle(t *testing.T) {
+	const timeout = 200 * time.Millisecond
+	srv := setupRemote(t, func(w http.ResponseWriter, r *http.Request) {
+		rc := http.NewResponseController(w)
+		switch r.URL.Path {
+		case "/slow":
+			// Takes longer than the timeout in total, but is never idle for that long
+			for range 6 {
+				_, _ = io.WriteString(w, "x")
+				_ = rc.Flush()
+				time.Sleep(timeout / 4)
+			}
+			return
+		case "/body":
+			_, _ = io.WriteString(w, "x")
+			_ = rc.Flush()
+		}
+		<-r.Context().Done()
+	})
+
+	_, err := getRemote(t.Context(), srv.URL+"/headers", "", timeout) //nolint:bodyclose
+	require.ErrorIs(t, err, errRemoteIdle)
+
+	resp, err := getRemote(t.Context(), srv.URL+"/body", "", timeout)
+	require.NoError(t, err)
+	_, err = io.ReadAll(resp.Body)
+	require.ErrorIs(t, err, errRemoteIdle)
+	require.NoError(t, resp.Body.Close())
+
+	resp, err = getRemote(t.Context(), srv.URL+"/slow", "", timeout)
+	require.NoError(t, err)
+	time.Sleep(2 * timeout) // Slow storage
+	b, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.Equal(t, "xxxxxx", string(b))
+	require.NoError(t, resp.Body.Close())
 }
 
 type roundTripFunc func(r *http.Request) (*http.Response, error)

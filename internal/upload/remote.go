@@ -1,8 +1,10 @@
 package upload
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -13,7 +15,16 @@ import (
 	"gabe565.com/linx-server/internal/config"
 )
 
-var errPrivateAddress = errors.New("remote address is not public")
+const (
+	maxRemoteRedirects = 10
+	remoteIdleTimeout  = time.Minute
+)
+
+var (
+	errPrivateAddress = errors.New("remote address is not public")
+	errRemoteIdle     = errors.New("remote host stopped responding")
+	errTooManyHops    = errors.New("too many redirects")
+)
 
 //nolint:gochecknoglobals
 var (
@@ -86,4 +97,65 @@ func isPublicAddr(addr netip.Addr) bool {
 	return !slices.ContainsFunc(reservedPrefixes, func(p netip.Prefix) bool {
 		return p.Contains(addr)
 	})
+}
+
+// getRemote requests a URL, and gives up if the remote host sends nothing for idleTimeout.
+// There is no total time limit, so large files can still be slow.
+func getRemote(ctx context.Context, u, userAgent string, idleTimeout time.Duration) (*http.Response, error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	timer := time.AfterFunc(idleTimeout, func() { cancel(errRemoteIdle) })
+
+	//nolint:gosec // Endpoint is disabled by default and auth is recommended.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		timer.Stop()
+		cancel(nil)
+		return nil, err
+	}
+	req.Header.Set("User-Agent", userAgent)
+
+	client := &http.Client{
+		Transport: remoteTransport(),
+		CheckRedirect: func(_ *http.Request, via []*http.Request) error {
+			if len(via) >= maxRemoteRedirects {
+				return errTooManyHops
+			}
+			return nil
+		},
+	}
+
+	resp, err := client.Do(req) //nolint:gosec
+	timer.Stop()
+	if err != nil {
+		cancel(nil)
+		return nil, err
+	}
+	resp.Body = &remoteBody{ReadCloser: resp.Body, ctx: ctx, cancel: cancel, timer: timer, timeout: idleTimeout}
+	return resp, nil
+}
+
+// remoteBody only runs the timer during reads, so slow storage doesn't count as an idle remote host.
+type remoteBody struct {
+	io.ReadCloser
+
+	ctx     context.Context //nolint:containedctx
+	cancel  context.CancelCauseFunc
+	timer   *time.Timer
+	timeout time.Duration
+}
+
+func (b *remoteBody) Read(p []byte) (int, error) {
+	b.timer.Reset(b.timeout)
+	n, err := b.ReadCloser.Read(p)
+	b.timer.Stop()
+	if err != nil && errors.Is(context.Cause(b.ctx), errRemoteIdle) {
+		err = errRemoteIdle
+	}
+	return n, err
+}
+
+func (b *remoteBody) Close() error {
+	b.timer.Stop()
+	b.cancel(nil)
+	return b.ReadCloser.Close()
 }
