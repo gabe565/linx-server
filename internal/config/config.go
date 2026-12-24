@@ -81,6 +81,7 @@ type S3 struct {
 	Endpoint       string `toml:"endpoint"`
 	Region         string `toml:"region"`
 	Bucket         string `toml:"bucket"`
+	PublicEndpoint string `toml:"public-endpoint"  comment:"Endpoint for presigned URLs, if browsers can't reach the main endpoint (e.g. https://s3.example.com).\nRequires region, since linx may not be able to look it up from this endpoint."`
 	ForcePathStyle bool   `toml:"force-path-style" comment:"Force path-style addressing for S3 (e.g. https://s3.amazonaws.com/linx/example.txt)"`
 	PresignedURLs  bool   `toml:"presigned-urls"   comment:"Serve presigned S3 URLs in file metadata for direct bucket fetches. Requires bucket CORS.\nFaster, but exposes hashed access/delete keys in S3 response headers\n(safe with random keys; weak user-set keys are offline-brute-forceable)."`
 }

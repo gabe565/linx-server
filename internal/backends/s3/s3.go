@@ -40,9 +40,11 @@ const (
 )
 
 type Backend struct {
-	bucket   string
-	client   *minio.Client
-	partSize uint64
+	bucket string
+	client *minio.Client
+	// presignClient signs URLs for browsers, which may need a different endpoint.
+	presignClient *minio.Client
+	partSize      uint64
 }
 
 // isClaim reports whether key names a claim. Claims share the bucket with
@@ -221,7 +223,7 @@ func (b Backend) GetPresignedURL(ctx context.Context, key, contentDisposition st
 		expires = min(expires, time.Until(meta.Expiry))
 	}
 
-	u, err := b.client.PresignedGetObject(ctx, b.bucket, key, expires, reqParams)
+	u, err := b.presignClient.PresignedGetObject(ctx, b.bucket, key, expires, reqParams)
 	if err != nil {
 		return nil, err
 	}
@@ -344,7 +346,7 @@ func (b Backend) List(ctx context.Context) iter.Seq2[string, error] {
 }
 
 func (b Backend) PresignedOrigin(ctx context.Context) (string, error) {
-	u, err := b.client.PresignedGetObject(ctx, b.bucket, "_probe", time.Minute, nil)
+	u, err := b.presignClient.PresignedGetObject(ctx, b.bucket, "_probe", time.Minute, nil)
 	if err != nil {
 		return "", err
 	}
@@ -353,13 +355,35 @@ func (b Backend) PresignedOrigin(ctx context.Context) (string, error) {
 
 func New(
 	_ context.Context,
-	bucket, region, endpoint string,
+	bucket, region, endpoint, publicEndpoint string,
 	forcePathStyle bool,
 	maxSize int64,
 ) (Backend, error) {
-	u, err := url.Parse(endpoint)
+	client, err := newClient(endpoint, region, forcePathStyle)
 	if err != nil {
 		return Backend{}, err
+	}
+
+	presignClient := client
+	if publicEndpoint != "" {
+		presignClient, err = newClient(publicEndpoint, region, forcePathStyle)
+		if err != nil {
+			return Backend{}, fmt.Errorf("invalid public endpoint: %w", err)
+		}
+	}
+
+	return Backend{
+		bucket:        bucket,
+		client:        client,
+		presignClient: presignClient,
+		partSize:      partSizeFor(maxSize),
+	}, nil
+}
+
+func newClient(endpoint, region string, forcePathStyle bool) (*minio.Client, error) {
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return nil, err
 	}
 
 	opts := &minio.Options{
@@ -374,15 +398,7 @@ func New(
 		opts.BucketLookup = minio.BucketLookupPath
 	}
 
-	client, err := minio.New(u.Host, opts)
-	if err != nil {
-		return Backend{}, err
-	}
-	return Backend{
-		bucket:   bucket,
-		client:   client,
-		partSize: partSizeFor(maxSize),
-	}, nil
+	return minio.New(u.Host, opts)
 }
 
 // partSizeFor returns the smallest part size that fits maxSize in one upload.

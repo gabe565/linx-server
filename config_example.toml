@@ -73,6 +73,9 @@ app-previous-keys = []
   endpoint = ''
   region = ''
   bucket = ''
+  # Endpoint for presigned URLs, if browsers can't reach the main endpoint (e.g. https://s3.example.com).
+  # Requires region, since linx may not be able to look it up from this endpoint.
+  public-endpoint = ''
   # Force path-style addressing for S3 (e.g. https://s3.amazonaws.com/linx/example.txt)
   force-path-style = false
   # Serve presigned S3 URLs in file metadata for direct bucket fetches. Requires bucket CORS.

@@ -154,6 +154,9 @@ func (c *Config) Validate() error {
 	if c.S3.PresignedURLs && c.AppKey == "" {
 		return errors.New("app-key must be set when s3.presigned-urls is enabled")
 	}
+	if c.S3.PublicEndpoint != "" && c.S3.Region == "" {
+		return errors.New("s3.region must be set when s3.public-endpoint is set")
+	}
 	if c.ClientIPHeader != "" && len(c.TrustedProxies) == 0 {
 		return errors.New("trusted-proxies must be set when client-ip-header is set")
 	}

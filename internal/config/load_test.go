@@ -135,6 +135,14 @@ func TestValidate_ClientIPHeader(t *testing.T) {
 	require.NoError(t, c.Validate())
 }
 
+func TestValidate_S3PublicEndpoint(t *testing.T) {
+	c := New()
+	c.S3.PublicEndpoint = "https://s3.example.com"
+	require.Error(t, c.Validate(), "signing would look up the region from the public endpoint")
+	c.S3.Region = "us-east-1"
+	require.NoError(t, c.Validate())
+}
+
 func TestLoad_EnvLists(t *testing.T) {
 	const file = "trusted-proxies = ['192.0.2.0/24']\n"
 	want := []string{"10.0.0.0/8", "192.168.0.0/16"}

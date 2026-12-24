@@ -24,7 +24,7 @@ func newTestBackend(t *testing.T, endpoint string) Backend {
 	t.Helper()
 	t.Setenv("AWS_ACCESS_KEY_ID", "test")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
-	b, err := New(t.Context(), "bucket", "us-east-1", endpoint, true, 4*bytefmt.GiB)
+	b, err := New(t.Context(), "bucket", "us-east-1", endpoint, "", true, 4*bytefmt.GiB)
 	require.NoError(t, err)
 	return b
 }
@@ -210,4 +210,33 @@ func TestPresignedURLExpiry(t *testing.T) {
 	u, err := newTestBackend(t, srv.URL).GetPresignedURL(t.Context(), "file.txt", "")
 	require.NoError(t, err)
 	assert.Equal(t, "300", u.Query().Get("X-Amz-Expires"))
+}
+
+func TestPublicEndpoint(t *testing.T) {
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.Header().Set("ETag", `"etag"`)
+		w.Header().Set("Last-Modified", time.Now().UTC().Format(http.TimeFormat))
+	}))
+	t.Cleanup(srv.Close)
+
+	t.Setenv("AWS_ACCESS_KEY_ID", "test")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
+	b, err := New(t.Context(), "bucket", "us-east-1", srv.URL, "https://s3.example.com", true, bytefmt.GiB)
+	require.NoError(t, err)
+
+	u, err := b.GetPresignedURL(t.Context(), "file.txt", "")
+	require.NoError(t, err)
+	assert.Equal(t, "https", u.Scheme)
+	assert.Equal(t, "s3.example.com", u.Host)
+	assert.Equal(t, "/bucket/file.txt", u.Path)
+	assert.Equal(t, int32(1), requests.Load(), "metadata should come from the main endpoint")
+
+	origin, err := b.PresignedOrigin(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "https://s3.example.com", origin)
+
+	_, err = New(t.Context(), "bucket", "us-east-1", srv.URL, "s3.example.com", true, bytefmt.GiB)
+	require.Error(t, err, "endpoint without a scheme")
 }
