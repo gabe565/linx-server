@@ -73,7 +73,7 @@
 
     <Card v-else-if="state.meta">
       <FileHeader v-model:wrap="wrap" :state="state" />
-      <FileViewer :state="state" :wrap="wrap" :refresh-url="refreshURL" />
+      <FileViewer :state="state" :wrap="wrap" />
     </Card>
   </div>
 </template>
@@ -160,8 +160,6 @@ const fetchMeta = () =>
     validateStatus: (s) => s === 200,
     withCredentials: true,
   });
-
-const refreshURL = async () => (await fetchMeta()).data.direct_url;
 
 const {
   state,

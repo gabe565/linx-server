@@ -70,8 +70,6 @@ func GenerateCSP() csp.CSP {
 
 	if origin := s3PresignedOrigin(); origin != "" {
 		policy["img-src"] = append(policy["img-src"], origin)
-		policy["media-src"] = append(policy["media-src"], origin)
-		policy["object-src"] = append(policy["object-src"], origin)
 		policy["connect-src"] = []string{csp.Self, origin}
 	}
 

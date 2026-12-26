@@ -1415,6 +1415,21 @@ func TestPresignedURLs(t *testing.T) {
 	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 	assert.Contains(t, w.Header().Get("Location"), "https://bucket.example.com/file.txt?disposition=attachment")
 
+	// Streamed files would stop working once a signed URL expires
+	meta, err := config.StorageBackend.Head(t.Context(), "file.txt")
+	require.NoError(t, err)
+	for _, mimetype := range []string{"audio/mpeg", "video/mp4", "application/pdf"} {
+		meta.Mimetype = mimetype
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/file.txt", nil)
+		req.Header.Set("Accept", "application/json")
+		w := httptest.NewRecorder()
+		handlers.FileDisplay(w, req, "file.txt", meta)
+		var res handlers.DisplayJSON
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &res))
+		assert.NotContains(t, res.DirectURL, "bucket.example.com", mimetype)
+		assert.NotEmpty(t, w.Header().Get("ETag"), mimetype)
+	}
+
 	// CLI clients may not follow redirects
 	w = do(http.MethodGet, u.RequestURI(), http.Header{"Linx-Access-Key": {"secret"}, "User-Agent": {"curl/8.0"}})
 	assert.Equal(t, http.StatusOK, w.Code)

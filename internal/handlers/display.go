@@ -42,9 +42,12 @@ func FileDisplay(w http.ResponseWriter, r *http.Request, fileName string, metada
 		q.Set("download", "")
 		downloadURL.RawQuery = q.Encode()
 
-		signedURL, signed := presignedURL(r.Context(), fileName, metadata, "")
-		if signed {
-			directURL = signedURL
+		var signed bool
+		if !isStreamed(metadata.Mimetype) {
+			var signedURL *url.URL
+			if signedURL, signed = presignedURL(r.Context(), fileName, metadata, ""); signed {
+				directURL = signedURL
+			}
 		}
 
 		res := DisplayJSON{
@@ -113,6 +116,14 @@ func FileDisplay(w http.ResponseWriter, r *http.Request, fileName string, metada
 		template.WithTitle(prettyName),
 		template.WithDescription(description),
 	)(w, r)
+}
+
+// isStreamed reports whether browsers load a file in parts as it's viewed.
+// A signed URL could expire before the last part is loaded.
+func isStreamed(mimetype string) bool {
+	return strings.HasPrefix(mimetype, "audio/") ||
+		strings.HasPrefix(mimetype, "video/") ||
+		mimetype == "application/pdf"
 }
 
 // presignedURL returns a URL that fetches the file directly from storage, if supported.
